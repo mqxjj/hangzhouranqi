@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>业务工作台 · 智慧燃气监管平台</title>
+<link rel="stylesheet" href="assets/css/main.css">
+<link rel="stylesheet" href="assets/css/pages.css">
+</head>
+<body>
+<script src="assets/js/data.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+(function(){
+  var GAS = window.GAS, A = window.App;
+  var s = A.mountShell('workbench'); if(!s) return;
+  var main = document.getElementById('main');
+  var p = s.persona, role = s.role, rid = role.id;
+
+  /* ===================== 状态 ===================== */
+  var state = { view:'todo', done:{}, type:'全部', status:'全部' };
+
+  /* ===================== 我的待办数据（按角色） ===================== */
+  var TODOS = {
+    ops: [
+      { id:'t-ops-1', aid:'us-audit', src:'安检隐患AI识别智能体', title:'城南区春晖小区12幢2-302·表周堆放杂物积尘', level:'一般', due:'60日内', status:'待处置',
+        d:{ facts:[['隐患编号','A.3 · 四类'],['隐患部位','燃气表'],['识别对象','燃气表 / 燃气管道 / 表下杂物'],['整改建议','60日内清理表周物品']],
+            ev:'塑料袋暗封无通风（A.3·五类告知，拆除暗封恢复通风），把握不足须人工确认。',
+            acts:['派单整改','移交网格上门','补拍影像复核'] } },
+      { id:'t-ops-2', aid:'us-audit', src:'安检隐患AI识别智能体', title:'后塘小区·钢管严重锈蚀（A.1·二类）', level:'重大', due:'10日内', status:'待处置',
+        d:{ facts:[['隐患编号','A.1 · 二类'],['隐患部位','室内燃气管道'],['识别对象','钢管严重锈蚀 / 腐蚀凹坑'],['整改建议','10日内更换管道，复检通过后再恢复通气']],
+            ev:'管壁锈蚀伴随腐蚀凹坑，按导则定为二类；复检合格后方可恢复通气。',
+            acts:['派单更换管道','联动停气工单','移交安全监督'] } },
+      { id:'t-ops-3', aid:'us-audit', src:'安检隐患AI识别智能体', title:'祥和轩西城店·使用非燃气专用蓝色软管（B.4·一类）', level:'重大', due:'今日', status:'待处置', today:true,
+        d:{ facts:[['隐患编号','B.4 · 一类'],['隐患部位','灶具连接软管'],['识别对象','蓝色软管 / 燃气阀门 / 腐蚀·不当包裹的管道接头'],['整改建议','立即更换燃气专用金属软管并拆除包裹检查，结果同步推送店长和网格经理']],
+            ev:'非居按附录B判定，一类隐患须立即处置；结论同步店长与网格经理。',
+            acts:['立即派单更换','拆除包裹复检','同步店长与网格经理'] } },
+      { id:'t-ops-4', aid:'us-install', src:'居民用户安装智能体', title:'锦绣新村·安装履约超时（预约窗口结束未到场）', level:'超期', due:'今日', status:'待跟单', today:true, over:true,
+        d:{ facts:[['承诺窗口','2026-10-20 13:00–17:00'],['当前状态','班组未到场'],['触发记录','14:20 自动触发超时预警'],['处置要求','评价不满意自动生成补救单并关联原单']],
+            ev:'窗口结束仍未到达，系统提醒跟单；改派或改约须留痕并回访。',
+            acts:['联系客户改约','改派就近班组','生成补救单'] } },
+      { id:'t-ops-5', aid:'us-meter', src:'表具管理与用户行为分析智能体', title:'王女士·NB-IoT智能膜式表电压3.18V，预测7天内失电', level:'关注', due:'7日内', status:'待换电',
+        d:{ facts:[['电压','3.18V（阈值 3.42V）'],['历史断电','2 次'],['预测结论','7天内失电'],['处置建议','本月换电（可合并上门）'],['表具','NB-IoT智能膜式表 · 投运 2016-10-20'],['备注','近90天持续下降，降速加快']],
+            ev:'电压低于阈值且持续下降，建议与本月安检上门合并执行。',
+            acts:['派换电工单','与上门安检合并','转表务送检'] } },
+      { id:'t-ops-6', aid:'us-meter', src:'表具管理与用户行为分析智能体', title:'祥和轩西城店·表具温压双越限（断电6h/温度5.2℃/压力2.28kPa）', level:'重大', due:'今日', status:'待现场核查', today:true, over:true,
+        d:{ facts:[['断电时长','6 小时'],['温度','5.2℃（下限 8℃）'],['压力','2.28kPa，波动 ±8%（限 ±5%）'],['处置建议','立即告警 · 现场核查'],['备注','疑似调压阀故障或工况突变']],
+            ev:'非居用户温压双越限，按更高响应时限要求立即核查。',
+            acts:['立即派单现场核查','转抢修待命','通知客户经理'] } },
+      { id:'t-ops-7', aid:'us-meter', src:'表具管理与用户行为分析智能体', title:'经开食品厂·非居膜式表超期未检92天，出送检单并冻结预警', level:'超期', due:'立即', status:'待送检', over:true,
+        d:{ facts:[['表具类型','非居膜式表（检定周期 3 年）'],['已超期','3年加 92 天'],['处置动作','送检单 + 冻结预警'],['推送对象','计量管理员']],
+            ev:'超期未检将按规则自动触发冻结预警，送检合格后解除。',
+            acts:['出送检单','触发冻结预警','预约现场检定'] } },
+      { id:'t-ops-8', aid:'us-meter', src:'表具管理与用户行为分析智能体', title:'王女士·欠费催缴上门（风险分86/欠费47天/¥213.6）', level:'高风险', due:'30天内', status:'待上门',
+        d:{ facts:[['户号','GA20260001'],['地址','城南区春晖小区12幢2-302'],['风险分','86 分'],['欠费','47 天 · ¥213.6'],['近12月逾期','5 次'],['30天欠费概率','87%'],['缴费方式','银行代扣 → 线下转账'],['推荐策略','短信+外呼+网格上门']],
+            ev:'高风险欠费户，按策略短信提醒并外呼，网格上门跟进；催缴处置单 SLA 30 天内。',
+            acts:['网格上门催缴','短信+外呼','生成催缴处置单'] } },
+      { id:'t-ops-9', aid:'us-inspect', src:'巡检任务智能排程', title:'东城片区·漏巡点补入（上周期未覆盖）', level:'关注', due:'本周期', status:'待补巡',
+        d:{ facts:[['补巡依据','漏巡点下周期强制补入'],['巡检覆盖率','99.1%（目标 ≥98%）'],['漏巡补入及时率','100%'],['要求','轨迹与拍照即时判定能否记为已巡']],
+            ev:'模糊/黑屏/旧照/未到点将被退回，须实地补巡并即时取证。',
+            acts:['下发补巡任务','改派就近巡检员','纳入下周期计划'] } },
+      { id:'t-ops-10', aid:'pn-protect', src:'管道保护AI图像稽核助手', title:'工地A·研判闸未通过，退回重拍', level:'重大', due:'即时', status:'待重拍', over:true,
+        d:{ facts:[['监测对象','第三方施工工地 · 位于燃气管线正上方'],['闸门结果','质量闸 通过 / 时空闸 通过 / 去重闸 通过 / 研判闸 未通过'],['保护措施','标志桩 缺失 / 警示带 缺失 / 硬隔离 缺失'],['隐患级别','重大'],['判定依据','三类保护措施全部缺失，叠加机械开挖作业正在进行']],
+            ev:'按质量闸→时空闸→去重闸→研判闸顺序执行，任一道不通过即拦截并给出针对性重拍指引。',
+            acts:['退回并推送重拍指引','转现场监护人','上报安全监督部'] } },
+      { id:'t-ops-11', aid:'pn-dev-audit', src:'关键设备AI图像稽核助手', title:'XX路井盖·沉降3.2cm（机动车道·重大缺陷）', level:'重大', due:'即时', status:'待派单', over:true,
+        d:{ facts:[['设备类别','井盖'],['判定依据','井盖平面与周边路面高差'],['量化值','高差 3.2cm'],['分流规则','机动车道自动升一级并即时派单']],
+            ev:'缺陷结论回填设备生命周期档案并记录状态变化，按等级自动分流派单。',
+            acts:['即时派单维修','复检复核','转年度涂装计划'] } },
+      { id:'t-ops-12', aid:'pn-dev-audit', src:'关键设备AI图像稽核助手', title:'XX路口·周边塌陷0.8m²（重大缺陷）', level:'重大', due:'即时', status:'待派单', over:true,
+        d:{ facts:[['设备类别','井盖（周边）'],['判定依据','塌陷区域轮廓与面积'],['量化值','面积 0.8m²'],['分流规则','机动车道升一级立即派单；绿化带按常规维修']],
+            ev:'影像先识别设备主体类别，再逐类核查井盖沉降破损、周边塌陷、锈蚀分级。',
+            acts:['立即派单处置','现场复核','纳入复核影像过闸'] } },
+      { id:'t-ops-13', aid:'pn-emergency', src:'应急抢修资源推荐助手', title:'XX中压管段爆管·抢修就近调度（一级事件）', level:'重大', due:'≤30min', status:'待接单', over:true,
+        d:{ facts:[['事件','中压管段爆管事件 · 一级'],['推荐关阀方案','方案A（3阀）· 停气 1,860 户 · 预计 42min · 综合评分 92'],['就近班组','抢修一班 · 11分钟 · 3.2km · 路网最优'],['指令通道','短信 / 公众号 / 人工电话（重点户）/ 公告 · 回执 100%'],['停气影响','居民 1,642 · 非居 218 · 重点户 祥和轩西城店、某三甲医院食堂等']],
+            ev:'按路网到达时间而非直线距离就近匹配，一级事件按预案自动组合资源。',
+            acts:['接单出警','确认关阀方案','通知重点用户'] } }
+    ],
+    exec: [
+      { id:'e-1', aid:'us-cockpit', src:'用户服务大屏驾驶舱', title:'超期未整改隐患督办（当前34单）', level:'超期', due:'今日', status:'待督办', today:true, over:true,
+        d:{ facts:[['隐患闭环率','96.3%（目标 ≥95%）'],['超期未整改','34 单'],['工单当日闭环率','87.4%'],['来源','用户服务大屏驾驶舱 · 闭环率看板']],
+            ev:'大屏只读已对齐业务结果，督办须落到清单，可按来源筛选入户/户外。',
+            acts:['下发督办单','约谈责任人','升级至分管领导'] } },
+      { id:'e-2', aid:'gs-quality', src:'气质管控', title:'2026-08 月度气质分析报表审批', level:'关注', due:'今日', status:'待审批', today:true,
+        d:{ facts:[['统计周期','2026-08'],['在线监测门站','6 座'],['气质达标率','99.1%'],['高热值达标','99.6% / 总硫 99.2% / 露点 98.9%'],['预警合计','27 次'],['待审批','1 份']],
+            ev:'气质报表逐级审批与分级下发，审批结论留痕。',
+            acts:['审批通过','退回修改','加签复核'] } },
+      { id:'e-3', aid:'gs-quality', src:'气质管控', title:'东门站·水露点超标（Ⅰ级预警）复核', level:'重大', due:'今日', status:'待复核', today:true, over:true,
+        d:{ facts:[['预警编号','W-20260826-007'],['等级','Ⅰ级'],['位置','东门站'],['参数','水露点 -2.1℃（标准 ≤-5℃）'],['触发规则','当前值超标准即触发；持续超限30分钟升二级；偏离幅度每20%升一级'],['处置流','自动派单 → 现场复核 → 气源协调 → 复核确认 → 归档']],
+            ev:'处置建议：通知上游气源单位核查气质，并同步采购模块评估切换气源。',
+            acts:['复核确认','转气源协调','升级为Ⅱ级'] } },
+      { id:'e-4', aid:'pn-onemap', src:'管网生命线一张图', title:'大用户专线供销差4.40%异常·改进建议下发确认', level:'关注', due:'15日内', status:'待确认',
+        d:{ facts:[['分区','大用户专线'],['供销差率','4.40%'],['分区状态','异常'],['建议事项','现场排查（疑似泄漏约60万方，集中大用户专线）'],['责任部门','安全监督部'],['要求期限','7日内']],
+            ev:'按归因结果自动生成改进建议，下发整改并在次月趋势中验证降损效果。',
+            acts:['确认下发','调整责任部门','退回重拟'] } }
+    ],
+    tech: [
+      { id:'te-1', aid:'pn-health', src:'模型管理及智能体平台', title:'膜式表失电预测模型 v1.4.0 评测通过待发布', level:'关注', due:'今日', status:'待发布', today:true,
+        d:{ facts:[['模型','膜式表失电预测'],['版本','v1.4.0'],['评测结论','评测集达标（识别准确率 ≥90%）'],['发布策略','灰度发布 → 按版本路由切换，不停机'],['回滚','一键回滚']],
+            ev:'推理请求经推理代理收口，业务模块不直连平台；发布须留版本记录。',
+            acts:['灰度发布','全量发布','退回训练'] } },
+      { id:'te-2', aid:'us-meter', src:'任务告警', title:'离线数据同步任务失败（已自动重试3次）', level:'超期', due:'即时', status:'待处理', today:true, over:true,
+        d:{ facts:[['任务','离线数据同步 · 表务增量'],['状态','失败'],['重试','自动重试 3 次仍失败'],['影响','表具可用性指标延迟，失电预测特征暂缺'],['模块','统一数据源管理 / 离线数据同步']],
+            ev:'任务监控与告警策略可配置；失败重试与通知策略须核对后重跑。',
+            acts:['重跑任务','检查数据源连接','调整调度频率'] } },
+      { id:'te-3', aid:'us-meter', src:'任务告警', title:'实时数据同步·电压字段缺失率异常', level:'关注', due:'今日', status:'待核查', today:true,
+        d:{ facts:[['字段','表具电压'],['缺失率','1.8%（阈值 1%）'],['影响','表具失电预测特征质量'],['模块','实时数据同步 / 数据指标模块']],
+            ev:'字段缺失率超阈值，须核查数据源并评估补采。',
+            acts:['核查数据源','补采历史数据','临时降级使用'] } },
+      { id:'te-4', aid:'gs-metering', src:'API服务生成与管理', title:'数据服务API调用配额告警（表务查询接口）', level:'一般', due:'本周', status:'待处理',
+        d:{ facts:[['接口','表务查询API'],['配额使用','92%'],['流控','已触发出限流'],['鉴权/审计','正常'],['模块','API服务生成与管理']],
+            ev:'数据服务统一鉴权、流控与审计，配额告警须扩容或调整限流。',
+            acts:['扩容配额','调整限流阈值','通知调用方'] } },
+      { id:'te-5', aid:'pn-dev-audit', src:'数据集管理平台', title:'低置信度样本人工复核队列（126条）', level:'关注', due:'本周', status:'待复核',
+        d:{ facts:[['队列长度','126 条'],['来源','表具识别 / 管道保护稽核'],['回流路径','复核结论 → 标注样本回流 → 触发再训练'],['模块','数据集管理 / 算力资源池']],
+            ev:'置信度低于阈值的样本自动进入人工复核队列，复核结论既作最终判定也回流再训练。',
+            acts:['认领复核','批量回流','退回采集'] } }
+    ]
+  };
+
+  var AGENTS_BY_ROLE = {
+    ops:  ['us-audit','us-meter','us-inspect','pn-protect','pn-dev-audit','pn-emergency'],
+    exec: ['us-cockpit','pn-onemap','gs-cockpit','us-ops','gs-metering','pn-health'],
+    tech: ['pn-dev-audit','pn-protect','gs-forecast','pn-health','us-meter','pn-onemap'],
+    ext:  ['us-service','us-profile','us-meter']
+  };
+  var BASE_DONE = { ops:128, exec:26, tech:46, ext:1 };
+  var COMPLETED = {
+    ops:  [ {t:'朝晖六区·橡胶软管更换（A.5）', s:'安检隐患AI识别智能体', m:'09:12 派单 · 10:40 完工取证 · AI稽核通过'},
+            {t:'北城分区·表具换电（电压3.31V）', s:'表具管理与用户行为分析智能体', m:'昨日完成 · 已合并上门安检'} ],
+    exec: [ {t:'2026-08 隐患闭环率周报审批', s:'运营管理提效智能体', m:'审批通过 · 已下发' } ],
+    tech: [ {t:'管道保护稽核模型 v2.1.2 灰度发布', s:'模型管理及智能体平台', m:'完成 · 版本路由切换正常'} ],
+    ext:  [ {t:'预约上门安检（明天 13:00–17:00）', s:'客户咨询服务智能体', m:'已推送联络人并回写进度'} ]
+  };
+
+  function todosFor(r){ return TODOS[r] || []; }
+  function ag(id){ return GAS.agentById(id) || { name:'—', icon:'bell', color:'#1877ff' }; }
+  function lvCls(l){ return ({'重大':'r','超期':'r','高风险':'r','较大':'o','临期':'o','关注':'o'})[l] || 'i'; }
+
+  /* ===================== 页头 ===================== */
+  var VIEWS = [ {id:'todo',n:'我的待办'}, {id:'orders',n:'我的工单'}, {id:'track',n:'闭环跟踪'}, {id:'perf',n:'效能'} ];
+
+  function pageHead(){
+    var tabs = '<div class="tabs pill" style="margin:0">' + VIEWS.map(function(v){
+      return '<div class="tab'+(state.view===v.id?' on':'')+'" onclick="WB.view(\''+v.id+'\')">'+v.n+'</div>';
+    }).join('') + '</div>';
+    var acts = rid==='ext'
+      ? '<button class="btn" onclick="location.href=\'home.html\'">'+A.icon('home',15)+'返回门户</button>'+
+        '<button class="btn primary" onclick="location.href=\'miniapp.html\'">'+A.icon('chat',15)+'19厅小程序</button>'
+      : tabs + '<button class="btn sm" onclick="WB.refresh()">'+A.icon('refresh',14)+'刷新</button>'+
+        '<button class="btn sm" onclick="WB.doneList()">'+A.icon('check',14)+'全部已完成</button>';
+    return '<div class="page-head"><div><h1><span class="bar"></span>业务工作台</h1>'+
+      '<p>当前身份：<b>'+A.esc(role.name)+'</b> · '+A.esc(p.name)+'（'+A.esc(p.title||'')+'　'+A.esc(p.dept||'')+'）　｜　'+A.esc(role.claim)+'：'+A.esc(role.ai)+'</p></div>'+
+      '<div class="acts">'+acts+'</div></div>';
+  }
+
+  /* ===================== KPI ===================== */
+  function kpiRow(){
+    var t = todosFor(rid);
+    var pend = t.filter(function(x){ return !state.done[x.id]; });
+    var kpi;
+    if(rid==='ext'){
+      kpi = [ {label:'我的申请',value:'1',unit:'项'},
+              {label:'处理中',value:'2',unit:'项'},
+              {label:'已完成',value:String((state.doneOrder=1)),unit:'项'},
+              {label:'服务满意度',value:'4.86',unit:'/5',target:'≥4.8'} ];
+    } else {
+      kpi = [
+        { label:'待办总数', value:String(pend.length), unit:'项' },
+        { label:'今日到期', value:String(pend.filter(function(x){return x.today;}).length), unit:'项' },
+        { label:'超期', value:String(pend.filter(function(x){return x.over;}).length), unit:'项' },
+        { label:'本周已办', value:String(BASE_DONE[rid]), unit:'项' },
+        { label:'闭环率', value:'96.3', unit:'%', target:'≥95%' },
+        { label:'平均处置时长', value:'42', unit:'分钟', target:'≤60min' }
+      ];
+    }
+    return '<div class="cockpit-kpis">' + kpi.map(function(k){
+      var q = k.label==='超期'||k.label==='今日到期'?'o':(k.label==='闭环率'?'g':'');
+      return A.kpiCard(k, q);
+    }).join('') + '</div>';
+  }
+
+  /* ===================== 工单主轴 ===================== */
+  function spineCard(){
+    var nodes = GAS.workOrder.spine.map(function(n,i){
+      return (i? '<span class="node-arrow">'+A.icon('arrow',14)+'</span>':'') +
+        '<div class="node'+(i===0?' on':'')+'">' +
+        '<span style="display:grid;place-items:center;width:18px;height:18px;border-radius:50%;'+(i===0?'background:#1877ff;color:#fff':'background:#dde7f7;color:#45566f')+';font-size:10.5px;font-weight:800">'+(i+1)+'</span>'+n+'</div>';
+    }).join('');
+    return '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('flow',13)+'</span>工单主轴</h3><span class="chip g">三大场景共用</span></div>'+
+      '<div class="node-row">'+nodes+'</div>'+
+      '<p class="muted small mt12">用户服务、管网运营、气源组织各场景产生的事项共用同一条工单主轴：受理可达 → 任务可派 → 现场可作业 → AI稽核 → 过程可管控 → 结果可销号。各环节数据同源、状态互通，闭环率与处置时长按同一口径统计。</p></div>';
+  }
+
+  /* ===================== 我的待办 ===================== */
+  function todoRow(x){
+    var a = ag(x.aid);
+    return '<div class="list-item" onclick="WB.open(\''+x.id+'\')">'+
+      '<div class="li-ico" style="background:'+a.color+'1a;color:'+a.color+'">'+A.icon(a.icon,16)+'</div>'+
+      '<div class="li-main"><b>'+A.esc(x.title)+'</b><span>'+A.esc(x.src)+'　·　期限 '+A.esc(x.due)+'</span></div>'+
+      A.statusChip(x.level)+'<span class="chip n">'+A.esc(x.status)+'</span>'+
+      '<span class="li-ico" style="width:26px;height:26px;background:transparent;color:'+a.color+'">'+A.icon('arrow',15)+'</span></div>';
+  }
+  function todoCard(){
+    var t = todosFor(rid).filter(function(x){ return !state.done[x.id]; });
+    if(!t.length) return '<div class="card mt20"><div class="empty"><div class="ei">'+A.icon('check',24)+'</div>待办已全部处置完毕　·　可点击右上角「全部已完成」查看处置记录</div></div>';
+    return '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('bell',13)+'</span>我的待办</h3>'+
+      '<span class="muted small">'+A.esc(role.name)+' · '+p.name+'　｜　待处置 '+t.length+' 项</span></div><div>'+
+      t.map(todoRow).join('') + '</div></div>';
+  }
+
+  /* ===================== 我的工单 ===================== */
+  var ORDERS = [
+    { no:'WO20261020-001', type:'隐患整改单',  src:'安检隐患AI识别智能体',       owner:'陈建国', sla:'按导则等级', status:'处置中', limit:'10日内' },
+    { no:'WO20261020-002', type:'换表/送检单', src:'表具管理与用户行为分析智能体', owner:'林晓',   sla:'按检定周期', status:'待送检', limit:'今日' },
+    { no:'WO20261020-003', type:'催缴处置单',  src:'表具管理与用户行为分析智能体', owner:'徐倩',   sla:'30天内',     status:'处置中', limit:'30日内' },
+    { no:'WO20261020-004', type:'安装/维修单', src:'居民用户安装智能体',         owner:'吴磊',   sla:'预约窗口',   status:'超期',   limit:'已超时' },
+    { no:'WO20261020-005', type:'稽核退回单',  src:'管道保护AI图像稽核助手',     owner:'邓超',   sla:'即时退回',   status:'待重拍', limit:'即时' },
+    { no:'WO20261020-006', type:'抢修工单',    src:'应急抢修资源推荐助手',       owner:'马涛',   sla:'一级≤30min', status:'待接单', limit:'≤30min' },
+    { no:'WO20261020-007', type:'隐患整改单',  src:'关键设备AI图像稽核助手',     owner:'韩雪',   sla:'按导则等级', status:'待派单', limit:'即时' },
+    { no:'WO20261020-008', type:'换表/送检单', src:'表具管理与用户行为分析智能体', owner:'林晓',   sla:'按检定周期', status:'已闭环', limit:'已销号' }
+  ];
+  var ORDER_STATUS = ['全部','待派单','待接单','待重拍','待送检','处置中','超期','已闭环'];
+
+  function ordersCard(){
+    var rows = ORDERS.filter(function(o){
+      return (state.type==='全部'||o.type===state.type) && (state.status==='全部'||o.status===state.status);
+    });
+    var typePills = ['全部'].concat(GAS.workOrder.types.map(function(t){return t.name;})).map(function(x){
+      return '<div class="tab'+(state.type===x?' on':'')+'" onclick="WB.setType(\''+x+'\')">'+x+'</div>';
+    }).join('');
+    var statusPills = ORDER_STATUS.map(function(x){
+      return '<div class="tab'+(state.status===x?' on':'')+'" onclick="WB.setStatus(\''+x+'\')">'+x+'</div>';
+    }).join('');
+    var body = rows.length ? '<div class="tbl-wrap"><table class="tbl compact"><thead><tr>'+
+      '<th>工单编号</th><th>类型</th><th>来源</th><th>责任人</th><th>SLA</th><th>时限</th><th>状态</th><th>操作</th></tr></thead><tbody>'+
+      rows.map(function(o){
+        var hot = (o.status==='超期') ? ' class="row-hot"' : '';
+        return '<tr'+hot+'><td class="mono">'+o.no+'</td><td><b>'+o.type+'</b></td><td class="muted">'+o.src+'</td>'+
+          '<td>'+o.owner+'</td><td>'+o.sla+'</td><td class="muted">'+o.limit+'</td><td>'+A.statusChip(o.status)+'</td>'+
+          '<td><span class="more" style="color:var(--brand);cursor:pointer" onclick="WB.urge(\''+o.no+'\')">催办</span></td></tr>';
+      }).join('') + '</tbody></table></div>'
+      : '<div class="empty"><div class="ei">'+A.icon('filter',24)+'</div>当前筛选条件下无工单，请调整类型或状态</div>';
+    return '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('grid',13)+'</span>我的工单　<span class="chip n">'+rows.length+' 条</span></h3>'+
+      '<span class="muted small">'+GAS.workOrder.types.length+' 类工单模板 · 共用主轴</span></div>'+
+      '<div class="tabs pill mb12">'+typePills+'</div>'+
+      '<div class="tabs pill mb12">'+statusPills+'</div>'+ body + '</div>';
+  }
+
+  /* ===================== 闭环跟踪 ===================== */
+  function trackCard(){
+    var steps = [
+      {n:'受理可达', s:'09:52 19厅小程序推送联络人（工单 '+(GAS.demo.chat.orderNo)+'）', st:'done'},
+      {n:'任务可派', s:'09:56 按技能与就近派单至东城片区', st:'done'},
+      {n:'现场可作业', s:'10:20 班组到场打卡，照片过质量闸/时空闸/去重闸', st:'done'},
+      {n:'处置执行', s:'10:58 更换金属波纹管并取证，隐患类别 A.1', st:'done'},
+      {n:'AI稽核', s:'11:05 影像稽核通过，置信度 0.96 高于阈值', st:'done'},
+      {n:'复核通过', s:'11:12 责任人复核确认，结论留痕', st:'done'},
+      {n:'结果可销号', s:'待销号　·　复核影像再次过闸后从图层移除', st:'wait'}
+    ];
+    var tw = steps.map(function(x){
+      return '<div class="tl-item '+x.st+(x.st==='wait'?' wait':'')+'"><b>'+x.n+'</b><span>'+x.s+'</span></div>';
+    }).join('');
+    return '<div class="grid g2 mt20">'+
+      '<div class="card"><div class="card-head"><h3><span class="ico">'+A.icon('route',13)+'</span>闭环跟踪</h3><span class="chip o">第6/7环节</span></div>'+
+        '<p class="muted small mb12">示例工单：王女士（城南区春晖小区）· 安检隐患整改单 —— 全程留痕，AI稽核与人工复核同一套口径。</p>'+
+        '<div class="tline">'+tw+'</div></div>'+
+      '<div class="card"><div class="card-head"><h3><span class="ico">'+A.icon('info',13)+'</span>工单信息</h3>'+A.statusChip('处置中')+'</div>'+
+        '<div class="kv"><b>工单编号</b><span class="mono">'+GAS.demo.chat.orderNo+'</span></div>'+
+        '<div class="kv"><b>工单类型</b><span>隐患整改单（来源：安检隐患AI识别智能体）</span></div>'+
+        '<div class="kv"><b>户号</b><span>'+GAS.demo.chat.account+'</span></div>'+
+        '<div class="kv"><b>地址</b><span>'+GAS.demo.chat.addr+'</span></div>'+
+        '<div class="kv"><b>网格</b><span>'+GAS.demo.chat.grid+' · 责任人 陈建国</span></div>'+
+        '<div class="kv"><b>SLA</b><span>按导则二类 10 日内，当前剩余 8 天</span></div>'+
+        '<div class="divider"></div>'+
+        '<button class="btn primary" onclick="WB.urge(\''+GAS.demo.chat.orderNo+'\')">'+A.icon('send',15)+'一键催办</button>'+
+        '<button class="btn" style="margin-left:10px" onclick="A.toast(\'已生成工单流转记录（演示）\')">'+A.icon('upload',15)+'导出流转记录</button>'+
+      '</div></div>';
+  }
+
+  /* ===================== 效能 ===================== */
+  function perfCard(){
+    if(rid==='ops'){
+      return '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('chart',13)+'</span>人员劳效分析（本月 · 东城片区班组）</h3><span class="chip p">来源：运营管理提效智能体</span></div>'+
+        A.barChart({ height:210, data:[
+          {k:'派单完成', v:436, color:'#1877ff'},
+          {k:'首次未修好', v:18, color:'#f79009'},
+          {k:'照片不合格', v:26, color:'#12c2e9'},
+          {k:'重复入户', v:12, color:'#7b61ff'}
+        ]}) +
+        '<p class="muted small mt12">按人员、班组看派单完成、首次未修好、录音/照片不合格、照片复用、重复入户、重大隐患漏检，支持下钻至工单明细。</p></div>';
+    }
+    if(rid==='exec'){
+      return '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('medal',13)+'</span>单位完成率对比（本月）</h3><span class="chip g">同口径</span></div>'+
+        A.hbars({ unit:'%', data:[
+          {k:'用户服务部', v:98.1},
+          {k:'管网运行部', v:97.4},
+          {k:'调度中心', v:96.8},
+          {k:'计量中心', v:95.2},
+          {k:'应急抢修中心', v:99.0}
+        ]}) +
+        '<div class="divider"></div>'+
+        A.hbars({ data:[
+          {k:'隐患闭环率', v:96.3},
+          {k:'安检履约率', v:98.1},
+          {k:'气质达标率', v:99.2},
+          {k:'月预测误差率(越低越好)', v:2.6}
+        ], unit:'%'}) + '</div>';
+    }
+    if(rid==='tech'){
+      return '<div class="grid g2 mt20">'+
+        '<div class="card"><div class="card-head"><h3><span class="ico">'+A.icon('api',13)+'</span>平台任务成功率</h3><span class="chip g">近7日</span></div>'+
+          A.lineChart({ height:230, labels:['10-14','10-15','10-16','10-17','10-18','10-19','10-20'],
+            series:[{name:'任务成功率(%)', color:'#7b61ff', data:[98.6,98.9,99.1,98.8,99.2,99.3,99.1]}],
+            refs:[{value:99, label:'目标 99%'}] }) + '</div>'+
+        '<div class="card"><div class="card-head"><h3><span class="ico">'+A.icon('alert',13)+'</span>任务告警趋势</h3><span class="chip o">近7日</span></div>'+
+          A.lineChart({ height:230, labels:['10-14','10-15','10-16','10-17','10-18','10-19','10-20'],
+            series:[{name:'任务告警(件)', color:'#f79009', data:[4,3,6,2,5,3,2]}] }) + '</div></div>';
+    }
+    return '<div class="card mt20"><div class="empty"><div class="ei">'+A.icon('chart',24)+'</div>效能视图按角色提供，当前身份无对应视图</div></div>';
+  }
+
+  /* ===================== 智能体快捷入口 ===================== */
+  function agentRow(){
+    var cards = (AGENTS_BY_ROLE[rid]||[]).map(function(id){ var a=GAS.agentById(id); return a? A.agentCard(a):''; }).join('');
+    return '<div class="mt20"><div class="card-head" style="margin-bottom:12px"><h3><span class="ico">'+A.icon('spark',13)+'</span>智能体快捷入口</h3>'+
+      '<span class="more" onclick="location.href=\'agents.html\'">全部智能体 →</span></div>'+
+      '<div class="grid g3">'+cards+'</div></div>';
+  }
+
+  /* ===================== 外部用户视图 ===================== */
+  function extBody(){
+    var d = GAS.demo;
+    var tl = d.chat.progress.map(function(x,i){
+      return '<div class="tl-item '+((i<d.chat.progress.length-1)?'done':'wait')+'"><b>'+A.esc(x.s)+'</b><span>'+A.esc(x.t)+'</span></div>';
+    }).join('');
+    return kpiRow() + spineCard() +
+      '<div class="grid g2 mt20">'+
+        '<div class="card"><div class="card-head"><h3><span class="ico">'+A.icon('plan',13)+'</span>我的办事进度</h3><span class="chip mono">'+A.esc(d.chat.orderNo)+'</span></div>'+
+          '<div class="alert i mb12">'+A.icon('info',15)+'<div>受理单号 '+A.esc(d.chat.orderNo)+'　·　'+A.esc(d.chat.addr)+'　·　网格 '+A.esc(d.chat.grid)+'</div></div>'+
+          '<div class="tline">'+tl+'</div></div>'+
+        '<div class="card glass"><div class="card-head"><h3><span class="ico">'+A.icon('chat',13)+'</span>19厅小程序「燃气助手」</h3></div>'+
+          '<p class="muted small" style="line-height:1.7">外部用户通过19厅小程序办理缴费、预约安检、报修与查询进度，边聊边办；仅检索已发布、已质检的五类知识，未命中须明确告知。</p>'+
+          '<div class="divider"></div>'+
+          d.chat.contacts.map(function(c){
+            return '<div class="kv"><b>'+A.esc(c.role)+'</b><span>'+A.esc(c.name)+'　·　'+A.esc(c.act)+'</span></div>';
+          }).join('')+
+          '<div class="mt16"><button class="btn primary" onclick="location.href=\'miniapp.html\'">'+A.icon('arrow',15)+'进入19厅小程序</button></div></div>'+
+      '</div>' + agentRow();
+  }
+
+  /* ===================== 渲染 ===================== */
+  function render(){
+    if(rid==='ext'){ main.innerHTML = pageHead() + extBody(); return; }
+    var content;
+    if(state.view==='orders') content = ordersCard();
+    else if(state.view==='track') content = trackCard() + agentRow();
+    else if(state.view==='perf') content = perfCard();
+    else content = todoCard() + agentRow();
+    main.innerHTML = pageHead() + kpiRow() + spineCard() + content;
+  }
+
+  /* ===================== 抽屉 ===================== */
+  function findTodo(id){
+    var t = todosFor(rid);
+    for(var i=0;i<t.length;i++){ if(t[i].id===id) return t[i]; }
+    return null;
+  }
+  function openTodo(id){
+    var it = findTodo(id); if(!it) return;
+    var a = ag(it.aid);
+    var body = '<div class="alert '+lvCls(it.level)+'">'+A.icon('alert',16)+'<div><b>'+A.esc(it.title)+'</b>'+
+      '<div class="tiny" style="margin-top:4px">来源智能体：'+A.esc(it.src)+'　｜　等级 '+A.esc(it.level)+'　｜　期限 '+A.esc(it.due)+'　｜　状态 '+A.esc(it.status)+'</div></div></div>'+
+      '<h4>事项详情</h4><div>'+
+      it.d.facts.map(function(f){ return '<div class="kv"><b>'+A.esc(f[0])+'</b><span>'+A.esc(f[1])+'</span></div>'; }).join('')+
+      '</div>'+
+      (it.d.ev? '<div class="alert i mt12">'+A.icon('info',15)+'<div>'+A.esc(it.d.ev)+'</div></div>':'')+
+      '<h4>处置表单</h4>'+
+      '<div class="field"><label>处置动作</label><select class="inp" id="wbAct">'+
+        it.d.acts.map(function(x){ return '<option>'+A.esc(x)+'</option>'; }).join('')+'</select></div>'+
+      '<div class="field"><label>处置说明</label><textarea class="inp" id="wbNote" rows="3" placeholder="填写处置过程、依据与结论…"></textarea></div>'+
+      '<div class="field" style="display:flex;align-items:center;gap:10px"><label style="margin:0">是否升级</label>'+
+        '<div class="switch" id="wbEsc" onclick="this.classList.toggle(\'on\')"></div>'+
+        '<span class="tiny muted">升级至上级或安全监督部门，结论留痕</span></div>'+
+      '<div class="alert i">'+A.icon('shield',15)+'<div>提交后工单进入已办；AI稽核结论与人工复核结论同源，回流数据集用于再训练。</div></div>';
+    var foot = '<button class="btn" onclick="WB.report(\''+id+'\')">'+A.icon('close',14)+'标记误报</button>'+
+      '<button class="btn" onclick="WB.transfer(\''+id+'\')">'+A.icon('route',14)+'转办</button>'+
+      '<button class="btn primary" onclick="WB.submit(\''+id+'\')">'+A.icon('check',14)+'提交处置</button>';
+    A.openDrawer('处置 · ' + A.esc(it.title), body, foot);
+  }
+
+  /* ===================== 对外接口 ===================== */
+  window.WB = {
+    view:function(v){ state.view=v; render(); },
+    refresh:function(){ render(); A.toast('工作台已刷新，待办与工单实时同步'); },
+    open:openTodo,
+    setType:function(t){ state.type=t; render(); },
+    setStatus:function(t){ state.status=t; render(); },
+    urge:function(no){ A.toast('已向责任人发出催办（'+no+'）', 'o'); },
+    submit:function(id){
+      var it = findTodo(id); if(!it) return;
+      state.done[id] = { t:it.title, s:it.src, m:'处置方式：'+it.status+' · 刚刚提交处置并进入已办' };
+      A.closeAll(); A.toast('处置已提交，工单进入已办', 'g'); render();
+    },
+    transfer:function(id){
+      var it = findTodo(id); if(!it) return;
+      A.closeAll(); A.toast('已转办至责任人，等待接收（'+it.src+'）'); render();
+    },
+    report:function(id){
+      var it = findTodo(id); if(!it) return;
+      state.done[id] = { t:it.title, s:it.src, m:'已标记误报 · 转入人工复核队列' };
+      A.closeAll(); A.toast('已标记误报，转入复核队列', 'o'); render();
+    },
+    doneList:function(){
+      var arr = [];
+      var t = todosFor(rid);
+      t.forEach(function(x){ if(state.done[x.id]) arr.push(state.done[x.id]); });
+      (COMPLETED[rid]||[]).forEach(function(x){ arr.push({ t:x.t, s:x.s, m:x.m }); });
+      var body = arr.length ? '<p class="muted small mb12">本周期已完成处置 '+A.num(BASE_DONE[rid])+' 单（含以下最近记录）：</p>'+
+        arr.map(function(x){
+          return '<div class="list-item" style="cursor:default"><div class="li-ico" style="background:var(--ok-soft);color:var(--ok)">'+A.icon('check',16)+'</div>'+
+            '<div class="li-main"><b>'+A.esc(x.t)+'</b><span>'+A.esc(x.s)+'　·　'+A.esc(x.m)+'</span></div>'+A.statusChip('已闭环')+'</div>';
+        }).join('')
+        : '<div class="empty"><div class="ei">'+A.icon('check',24)+'</div>暂无已完成处置记录</div>';
+      A.openModal('全部已完成（'+arr.length+'）', body, '<button class="btn primary" onclick="App.closeAll()">关闭</button>');
+    }
+  };
+
+  render();
+})();
+</script>
+</body>
+</html>

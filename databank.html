@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>智能体数据底座 · 智慧燃气监管平台</title>
+<link rel="stylesheet" href="assets/css/main.css">
+<link rel="stylesheet" href="assets/css/pages.css">
+</head>
+<body>
+<script src="assets/js/data.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+(function(){
+  var GAS = window.GAS, A = window.App;
+  var s = A.mountShell('databank'); if(!s) return;
+  var main = document.getElementById('main');
+
+  var DB = GAS.databank;
+
+  /* 页面内联演示数值 */
+  var M = { sources:8, realtimeJobs:24, metrics:386, successRate:'99.2' };
+
+  /* 分层架构（自下而上流转，此处自上而下展示应用层→数据源层） */
+  var LAYERS = [
+    { name:'应用层', color:'#7b61ff', hint:'面向业务消费，智能体与取数助手统一入口', items:['智能取数助手','24 个智能体'] },
+    { name:'指标层', color:'#0fb5c9', hint:'指标定义与治理，口径统一可溯源', items:['数据指标模块','数据指标体系建设','任务告警'] },
+    { name:'服务层', color:'#12c2e9', hint:'API 统一收口，业务模块不直连底座', items:['API 服务生成与管理','元数据中心'] },
+    { name:'开发层', color:'#1877ff', hint:'开发、调试、编排一体，隔离测试与生产', items:['数据开发环境','实时数据开发','工作流编排'] },
+    { name:'存储计算层', color:'#7b61ff', hint:'湖仓一体，明细与主题宽表共存', items:['数据湖仓支持'] },
+    { name:'同步层', color:'#12c2e9', hint:'离线全量/增量 + 实时 CDC/流式', items:['离线数据同步','实时数据同步'] },
+    { name:'数据源层', color:'#1877ff', hint:'统一纳管各业务系统，一源一档', items:['GIS','安检保养','抢修','隐患','工地','表务','收费','采集'] }
+  ];
+
+  /* 13 子模块详情（概述/需求/架构/设计） */
+  var DETAIL = {
+    'db-1':{ overview:'统一接入与注册管理各类数据源，连接GIS、安检保养、抢修、隐患、工地、表务、收费、采集等业务系统，是全平台数据的唯一入口。',
+      req:'解决多系统数据分散、接口口径不一的问题；要求以注册方式纳管数据源，明确责任人与更新频率，新增数据源须走审批。',
+      arch:'数据源注册中心 → 连接器适配（数据库/接口/文件/消息）→ 连通性探测与健康巡检 → 权限与脱敏策略。',
+      design:'支持一键注册、连通测试、字段级采样预览与密级标注；业务模块不直连数据源，统一经 API 服务层取数。' },
+    'db-2':{ overview:'批量抽取与同步，支持全量与增量，按主键与空间坐标做同源对齐。',
+      req:'面向 T+1 报表与主题宽表加工，要求全量初始化、增量追平、断点续跑，避免重复与漏抽。',
+      arch:'抽取任务 → 全量/增量策略 → 主键与坐标对齐 → 质量校验 → 入湖落仓。',
+      design:'任务按调度周期运行，支持分片并发与失败重试；对齐结果写入血缘，异常记录统一进入任务告警。' },
+    'db-3':{ overview:'基于 CDC/流式方式实时同步采集数据，支撑温压、电压、气量等实时告警。',
+      req:'面向温压、断电、电压、气量等分钟级监测，要求准实时入湖，端到端时延可控，断链可追溯。',
+      arch:'CDC 采集 → 流式管道 → 准实时入湖/入仓 → 实时特征服务 → 告警规则引擎。',
+      design:'支持库级/表级订阅与幂等写入，乱序与重复数据自动去重；实时结果供实时数据开发与业务智能体调用。' },
+    'db-4':{ overview:'可视化数据开发 IDE，支持 SQL/脚本开发、调试与版本管理。',
+      req:'面向数据工程师，要求开发、调试、发布一体化，杜绝生产库直连改数。',
+      arch:'开发 IDE → 任务编排与依赖 → 测试/生产隔离 → 版本与发布审批。',
+      design:'提供 SQL/脚本模板、参数化调试与结果预览；任务发布走审批，变更留痕可回滚。' },
+    'db-5':{ overview:'湖仓一体存储与计算，支撑明细与主题宽表共存。',
+      req:'既要保留原始明细以备溯源，又要支撑主题宽表与指标计算，要求一套存储兼顾两类负载。',
+      arch:'原始层(ODS) → 明细层(DWD) → 主题层(DWS) → 指标层(ADS)。',
+      design:'统一元数据与分区策略，支持湖上直接建仓；分层命名规范与生命周期策略一次登记。' },
+    'db-6':{ overview:'Flink 流式作业开发，支撑实时指标与实时特征。',
+      req:'面向实时指标与实时特征，要求低代码开发、状态管理与弹性伸缩。',
+      arch:'流式作业开发 → 状态与水位线管理 → 实时指标/特征输出 → 监控告警。',
+      design:'提供 Flink 作业模板与调试沙箱；作业上线走审批，背压与延迟指标纳入监控。' },
+    'db-7':{ overview:'数据服务 API 化，统一鉴权、流控与审计，业务模块不直连底座。',
+      req:'业务系统取数需统一收口，要求一键生成 API、按角色鉴权、调用可审计。',
+      arch:'服务编排 → API 生成 → 网关鉴权/流控 → 调用审计与计量。',
+      design:'支持由 SQL/表/指标一键生成 REST API，配置限流与缓存策略；调用链路全留痕，异常可回放。' },
+    'db-8':{ overview:'元数据采集、血缘与影响分析，支撑指标溯源与口径登记。',
+      req:'指标“说不清、算不明”的根因是口径散落，要求统一登记口径并可视化血缘。',
+      arch:'元数据采集 → 血缘图谱 → 影响分析 → 口径登记与检索。',
+      design:'自动解析表/字段/任务血缘，结构变更前先做影响分析；指标口径一次登记、跨层级不重算。' },
+    'db-9':{ overview:'DAG 调度编排，统一管理离线/实时任务依赖与重跑。',
+      req:'离线与实时任务并行，要求统一依赖编排、失败可重跑、补数可回补。',
+      arch:'DAG 编排 → 调度引擎 → 依赖与优先级 → 重跑/补数 → 任务告警。',
+      design:'支持可视化拖拽编排与 Cron/事件触发；失败按策略重试，关键路径超时自动升级告警。' },
+    'db-10':{ overview:'问指标、问数据集与基础会话语义管理，自然语言取数，自动生成统计图表与归因结论。',
+      req:'面向管理层与业务人员，要求用自然语言取数，跨层级口径一致、结果可溯源。',
+      arch:'语义解析 → 指标/数据集映射 → 权限与口径校验 → 图表生成 → 归因结论。',
+      design:'支持问指标、问数据集、查口径三种问法；答案自动附口径与数据来源溯源；无权限字段自动脱敏。' },
+    'db-11':{ overview:'指标定义、加工与管理，统一指标口径与计算逻辑。',
+      req:'同名不同算、同算不同名的现象普遍，要求指标定义唯一、加工逻辑复用。',
+      arch:'指标定义 → 加工逻辑 → 版本管理 → 指标检索与引用。',
+      design:'指标按原子/派生/复合三层管理，加工逻辑组件化复用；口径变更留版本，影响面自动评估。' },
+    'db-12':{ overview:'任务监控与告警，失败重试与通知策略可配置。',
+      req:'数据链路中断会直接影响业务，要求监控到任务级并分级通知、快速恢复。',
+      arch:'任务监控 → 阈值/事件规则 → 分级通知 → 重试与升级。',
+      design:'支持失败、超时、数据质量三类规则；通知走短信/IM/邮件，关键任务自动重试后升级。' },
+    'db-13':{ overview:'指标体系规划与治理，按业务域梳理指标层级与责任人。',
+      req:'指标需成体系而非零散，要求按业务域分层梳理并明确责任人与口径。',
+      arch:'指标分层（原子→派生→复合）→ 责任域划分 → 口径登记 → 治理与评审。',
+      design:'按用户服务/管网运营/气源组织划分责任域；新增指标走评审，重复指标自动查重合并。' }
+  };
+
+  /* 智能取数助手 · 演示问数 */
+  var ASKS = [
+    { idx:'0', chip:'问指标', q:'本月东城片区安检计划多少户？', ctitle:'各片区安检计划（户）',
+      lead:'本月东城片区安检计划 <b>12,800 户</b>，占全区 26.0%，环比 +6.2%，为各片区之首。',
+      chart:function(){ return A.barChart({ height:200, data:[
+        { k:'东城', v:12800, color:'#1877ff' }, { k:'西城', v:11200, color:'#12c2e9' }, { k:'高新', v:9400, color:'#0fb5c9' },
+        { k:'经开', v:8600, color:'#7b61ff' }, { k:'北城', v:7200, color:'#1877ff' } ] }); },
+      concl:'归因结论：东城片区计划量居首，主要因老旧小区纳入本周期重点安检计划，且上周期未覆盖率偏高。',
+      src:'口径：安检计划户数 = 计划期内应入户安检户数（按片区明细汇总）。来源：安检保养系统 · 片区安检计划表（T+1 同步）。' },
+    { idx:'1', chip:'问数据集', q:'近12个月供销差率趋势', ctitle:'供销差率月度趋势（%）',
+      lead:'近 12 个月供销差率由 <b>2.6%</b> 降至 <b>1.8%</b>，连续 5 个月优于 ≤2.0% 的考核目标。',
+      chart:function(){ return A.lineChart({ height:230, dots:true, labels:['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'],
+        series:[{ name:'供销差率', color:'#1877ff', data:[2.6,2.5,2.4,2.3,2.2,2.2,2.1,2.0,1.9,1.9,1.8,1.8] }],
+        refs:[{ value:2.0, label:'目标 ≤2.0%', color:'#f04438' }] }); },
+      concl:'归因结论：下降主要来自分区计量上线与输差专项分析，大用户专线仍为差率偏高的重点分区。',
+      src:'口径：供销差率 =（购气量 − 售气量）/ 购气量，月粒度。来源：计量管理 · 供销差日报（按月汇总）。' },
+    { idx:'2', chip:'查口径', q:'供销差率怎么算，各层级口径一致吗？', ctitle:'',
+      lead:'供销差率 =（购气量 − 售气量）/ 购气量，按分区与月粒度计算。',
+      chart:null,
+      concl:'口径已在中台一次登记，各级驾驶舱与报表均引用同一定义，不重复计算、不另设算法。',
+      src:'口径登记：数据指标模块 · 供销差率（已登记，责任人：计量中心）。来源：计量管理 · 供销差日报。' }
+  ];
+  var activeAsk = 0;
+
+  function renderChat(){
+    var d = ASKS[activeAsk];
+    A.qs('#askChat').innerHTML =
+      '<div class="msg me"><div class="av me">我</div><div class="bubble">'+A.esc(d.q)+'</div></div>'+
+      '<div class="msg"><div class="av ai">AI</div><div class="bubble">'+
+        '<div>'+d.lead+'</div>'+
+        (d.chart ? '<div class="card-in"><div class="ci-t"><span>'+A.esc(d.ctitle)+'</span><span class="chip g">自动生成</span></div>'+d.chart()+'</div>' : '')+
+        '<div class="tiny mt8" style="line-height:1.72;color:var(--ink-2)">'+A.esc(d.concl)+'</div>'+
+        '<div class="src">'+A.icon('info',13)+'<span>'+A.esc(d.src)+'</span></div>'+
+      '</div></div>';
+    A.qsa('#askChips .qa').forEach(function(c){
+      var on = (+c.getAttribute('data-idx') === activeAsk);
+      c.style.borderColor = on ? '#bfd5ff' : '';
+      c.style.color = on ? 'var(--brand)' : '';
+      c.style.background = on ? 'var(--brand-soft)' : '';
+      c.style.fontWeight = on ? '700' : '';
+    });
+  }
+
+  function openMod(id){
+    var m = DB.filter(function(x){ return x.id===id; })[0]; if(!m) return;
+    var dt = DETAIL[m.id] || {};
+    var body =
+      '<div class="flex center gap10 mb16">'+
+        '<div class="li-ico" style="width:38px;height:38px;border-radius:11px;background:var(--brand-soft);color:var(--brand)">'+A.icon(m.icon,18)+'</div>'+
+        '<div><b style="font-size:15px">'+A.esc(m.name)+'</b>'+
+        '<div class="tiny muted mt8">'+A.esc(m.tags.join(' · '))+'</div></div></div>'+
+      '<h4>模块概述</h4><p class="small" style="line-height:1.78">'+A.esc(dt.overview||m.desc)+'</p>'+
+      '<h4>需求分析</h4><p class="small" style="line-height:1.78">'+A.esc(dt.req||'')+'</p>'+
+      '<h4>功能架构</h4><p class="small" style="line-height:1.78">'+A.esc(dt.arch||'')+'</p>'+
+      '<h4>功能设计</h4><p class="small" style="line-height:1.78">'+A.esc(dt.design||'')+'</p>'+
+      '<div class="alert i mt16">'+A.icon('lock',15)+'<div>业务模块不直连底座：统一经 API 服务层鉴权、流控与审计后取数，指标口径一次登记、跨层级不重算。</div></div>';
+    var d = A.openDrawer('模块详情', body,
+      '<button class="btn primary" data-act="goto">'+A.icon('arrow',15)+'进入模块</button>');
+    A.qsa('[data-act]', d).forEach(function(el){
+      el.onclick = function(){ A.toast('已跳转至「'+m.name+'」','g'); };
+    });
+  }
+
+  /* KPI */
+  var kpis = [
+    { label:'子模块', value:String(DB.length), unit:'个' },
+    { label:'接入数据源', value:String(M.sources), unit:'类' },
+    { label:'实时同步任务', value:String(M.realtimeJobs), unit:'个' },
+    { label:'指标数', value:A.num(M.metrics), unit:'个' },
+    { label:'任务成功率', value:M.successRate, unit:'%', target:'≥99%' }
+  ];
+
+  /* 分层架构 */
+  var arch = LAYERS.map(function(l,i){
+    return (i ? '<div class="text-center" style="padding:3px 0"><span class="node-arrow" style="font-size:15px">↑</span> <span class="tiny muted">数据上行</span></div>' : '')+
+      '<div class="stack-item"><div class="si-bar" style="background:'+l.color+'"></div><div class="si-main">'+
+        '<div class="flex between center"><b>'+A.esc(l.name)+'</b><span class="chip n">'+l.items.length+' 项</span></div>'+
+        '<p>'+A.esc(l.hint)+'</p>'+
+        '<div class="tags mt8">'+l.items.map(function(x){ return '<span class="chip">'+A.esc(x)+'</span>'; }).join('')+'</div>'+
+      '</div></div>';
+  }).join('');
+
+  /* 13 子模块 */
+  var modGrid = '<div class="grid g3">'+ DB.map(function(m){
+    return '<div class="stack-item" data-mod="'+m.id+'" style="cursor:pointer">'+
+      '<div class="si-bar" style="background:var(--grad)"></div>'+
+      '<div class="si-main">'+
+        '<div class="flex center gap10"><span style="width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:var(--brand-soft);color:var(--brand)">'+A.icon(m.icon,14)+'</span><b>'+A.esc(m.name)+'</b></div>'+
+        '<p>'+A.esc(m.desc)+'</p>'+
+        '<div class="tags mt8">'+m.tags.map(function(t){ return '<span class="chip n">'+A.esc(t)+'</span>'; }).join('')+'</div>'+
+      '</div></div>';
+  }).join('')+'</div>';
+
+  /* 指标体系 */
+  var DOMAINS = [
+    { d:'用户服务', a:'服务用户数', p:'新增用户数 / 活跃用户数', c:'用户发展指数', o:'用户服务部' },
+    { d:'管网运营', a:'管网里程', p:'巡检里程 / 隐患数', c:'管网健康率', o:'管网运行部' },
+    { d:'气源组织', a:'购气量', p:'供气量 / 储气量', c:'供销差率', o:'调度中心' }
+  ];
+  var metricSys = '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('chart',13)+'</span>数据指标体系建设</h3><span class="chip n">原子 → 派生 → 复合</span></div>'+
+    '<div class="node-row mb12">'+
+      '<div class="node on">原子指标 <span class="tiny muted" style="margin-left:4px">不可再分</span></div><span class="node-arrow">→</span>'+
+      '<div class="node on">派生指标 <span class="tiny muted" style="margin-left:4px">加维度/条件</span></div><span class="node-arrow">→</span>'+
+      '<div class="node on">复合指标 <span class="tiny muted" style="margin-left:4px">多指标运算</span></div>'+
+    '</div>'+
+    '<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>责任域</th><th>原子指标</th><th>派生指标</th><th>复合指标</th><th>责任人</th></tr></thead><tbody>'+
+    DOMAINS.map(function(x){
+      return '<tr><td><b>'+A.esc(x.d)+'</b></td><td class="muted">'+A.esc(x.a)+'</td><td class="muted">'+A.esc(x.p)+'</td><td><b>'+A.esc(x.c)+'</b></td><td class="muted">'+A.esc(x.o)+'</td></tr>';
+    }).join('')+'</tbody></table></div></div>';
+
+  main.innerHTML =
+    '<div class="page-head"><div>'+
+      '<h1><span class="bar"></span>智能体数据底座 <span class="chip">一底座</span></h1>'+
+      '<p>数据同源、口径统一；业务模块不直连底座，统一经 API 服务层取数。</p></div>'+
+      '<div class="acts">'+
+        '<button class="btn" data-act="source">'+A.icon('database',15)+'数据源接入</button>'+
+        '<button class="btn primary" data-act="lineage">'+A.icon('meta',15)+'查看血缘</button>'+
+      '</div></div>'+
+    '<div class="grid g5 mt16">'+ kpis.map(function(k){ return A.kpiCard(k, k.label==='任务成功率'?'g':''); }).join('') +'</div>'+
+    '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('layers',13)+'</span>底座分层架构</h3><span class="chip n">自下而上的数据流转</span></div>'+arch+'</div>'+
+    '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('grid',13)+'</span>13 个子模块</h3><span class="chip n">点击查看模块详情</span></div>'+modGrid+'</div>'+
+    '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('spark',13)+'</span>智能取数助手 · 问数演示</h3><span class="chip p">自然语言取数</span></div>'+
+      '<div class="quick-asks mb12" id="askChips">'+ ASKS.map(function(a){ return '<span class="qa" data-idx="'+a.idx+'">'+A.esc(a.chip)+'</span>'; }).join('') +'</div>'+
+      '<div class="chat" id="askChat"></div>'+
+      '<div class="alert i mt16">'+A.icon('info',15)+'<div>支持问指标、问数据集与基础会话语义管理；指标计算口径一次登记、跨层级不重算，答案自动附口径与数据来源，可溯源。</div></div>'+
+    '</div>'+
+    metricSys;
+
+  A.qsa('.page-head .acts [data-act]').forEach(function(b){
+    b.onclick = function(){
+      var act = b.getAttribute('data-act');
+      if(act==='source') A.toast('已进入数据源接入向导：注册 → 连通测试 → 字段采样 → 密级标注','g');
+      else openLineage();
+    };
+  });
+
+  function openLineage(){
+    var body =
+      '<div class="alert i mb16">'+A.icon('meta',15)+'<div>以指标为终点反查：字段 → 表 → 任务 → 系统，逐级生成血缘与影响分析，支撑口径溯源。</div></div>'+
+      '<div class="node-row mb12">'+
+        '<div class="node">采集系统</div><span class="node-arrow">→</span>'+
+        '<div class="node on">实时数据同步（CDC）</div><span class="node-arrow">→</span>'+
+        '<div class="node on">数据湖仓 · DWD 明细</div><span class="node-arrow">→</span>'+
+        '<div class="node done">指标层 · 供销差率</div>'+
+      '</div>'+
+      '<div class="stack-item mb8"><div class="si-bar" style="background:#1877ff"></div><div class="si-main"><b>供销差率</b><p>上游依赖：购气量、售气量；口径已登记，责任人：计量中心。</p></div></div>'+
+      '<div class="stack-item"><div class="si-bar" style="background:#f79009"></div><div class="si-main"><b>影响分析</b><p>若“售气量”口径变更，将影响 3 个驾驶舱指标与 2 张月报模板，需评审后发布。</p></div></div>';
+    var d = A.openDrawer('数据血缘与影响分析', body,
+      '<button class="btn" data-act="export">'+A.icon('upload',15)+'导出血缘图</button>'+
+      '<button class="btn primary" data-act="check">'+A.icon('check',15)+'发起口径变更评审</button>');
+    A.qsa('[data-act]', d).forEach(function(el){
+      el.onclick = function(){ A.toast(el.getAttribute('data-act')==='export' ? '血缘图已导出' : '口径变更评审已发起','g'); };
+    });
+  }
+
+  A.qs('#askChips').onclick = function(e){
+    var t = e.target.closest('[data-idx]'); if(!t) return;
+    activeAsk = +t.getAttribute('data-idx');
+    renderChat();
+  };
+  main.addEventListener('click', function(e){
+    var t = e.target.closest('[data-mod]'); if(!t) return;
+    openMod(t.getAttribute('data-mod'));
+  });
+
+  renderChat();
+})();
+</script>
+</body>
+</html>

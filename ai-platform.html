@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI能力底座 · 智慧燃气监管平台</title>
+<link rel="stylesheet" href="assets/css/main.css">
+<link rel="stylesheet" href="assets/css/pages.css">
+</head>
+<body>
+<script src="assets/js/data.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+(function(){
+  var GAS = window.GAS, A = window.App;
+  var s = A.mountShell('ai-platform'); if(!s) return;
+  var main = document.getElementById('main');
+
+  var AI = GAS.aiPlatform;
+
+  /* 页面内联演示数值 */
+  var M = { models:12, services:9, datasets:26, compute:'68' };
+
+  /* 域内操作 */
+  var OPS = {
+    'ai-train':[ { n:'模型注册与仓库', d:'统一注册识别、预测与时序模型，按算法与版本纳管' },
+      { n:'训练任务提交', d:'挂载数据集与环境，提交训练并查看指标曲线' },
+      { n:'推理服务与流控', d:'推理请求经推理代理收口，配置限流与并发' },
+      { n:'灰度发布', d:'按比例路由新版本，观察线上指标后再放量' },
+      { n:'版本切换', d:'评测达标后按版本路由切换，不停机' },
+      { n:'一键回滚', d:'异常时秒级回退至上一稳定版本' } ],
+    'ai-agent':[ { n:'智能体编排', d:'以对话/工作台/看板形态编排智能体能力' },
+      { n:'工具与知识挂载', d:'挂载知识库条目与业务工具，约束可引用范围' },
+      { n:'提示词与约束配置', d:'统一提示词模板与安全约束，禁止编造' },
+      { n:'发布与版本', d:'智能体发布、灰度与版本管理' },
+      { n:'会话审计', d:'全量会话留痕，支持回溯与合规审计' },
+      { n:'运营看板', d:'活跃度、命中率与人工转接率监控' } ],
+    'ai-compute':[ { n:'数据集管理', d:'数据集编目、版本与密级管理' },
+      { n:'标注样本回流', d:'低置信样本进入人工复核队列并回流标注' },
+      { n:'再训练触发', d:'回流样本达阈值自动触发再训练任务' },
+      { n:'算力资源池', d:'训练/推理算力池化调度，弹性伸缩' },
+      { n:'配额与监控', d:'按团队配额，监控利用率与排队情况' } ]
+  };
+
+  /* 模型全生命周期（GAS 四模型 + 额外演示模型） */
+  var FMAP = { 'v3.0.0':{ metric:'偏差 2.4%', status:'正式' }, 'v2.3.1':{ metric:'准确率 94.6%', status:'正式' },
+    'v1.9.2':{ metric:'MAPE 2.1%', status:'灰度' }, 'v1.5.0':{ metric:'年度拟合 96.2%', status:'正式' } };
+  var MODEL_ROWS = GAS.demo.forecast.models.map(function(m){
+    var f = FMAP[m.ver] || { metric:'—', status:'正式' };
+    return { name:m.p, algo:m.algo, ver:m.ver, metric:f.metric, status:f.status };
+  }).concat([
+    { name:'安检隐患识别模型', algo:'计算机视觉（目标检测）', ver:'v2.1.0', metric:'准确率 92.4%', status:'灰度' },
+    { name:'管道保护识别模型', algo:'计算机视觉（图像稽核）', ver:'v1.8.3', metric:'准确率 91.6%', status:'正式' },
+    { name:'关键设备缺陷分类模型', algo:'图像分类', ver:'v1.4.2', metric:'准确率 90.8%', status:'退役' },
+    { name:'续航回归模型', algo:'回归（表具续航）', ver:'v2.0.1', metric:'MAE 3.6%', status:'正式' }
+  ]);
+
+  /* 数据集 */
+  var DS = [
+    { name:'安检隐患图像数据集', n:'12,800', use:'隐患识别模型训练/评测', st:'通过' },
+    { name:'管道保护施工影像数据集', n:'6,400', use:'管道保护稽核模型', st:'通过' },
+    { name:'关键设备缺陷数据集', n:'3,200', use:'设备缺陷分类模型', st:'通过' },
+    { name:'安全防护数据集', n:'2,100', use:'安全行为与防护合规识别', st:'关注' },
+    { name:'用气行为时序数据集', n:'48,000', use:'表具与用气异常研判', st:'通过' },
+    { name:'供销差率时序数据集', n:'36', use:'供销差归因与预测', st:'通过' }
+  ];
+
+  /* 部分演示智能体为灰度 */
+  var GRAY = ['us-quote','pn-design','us-inspect'];
+
+  /* KPI */
+  var kpis = [
+    { label:'能力域', value:String(AI.domains.length), unit:'大' },
+    { label:'已注册模型', value:String(M.models), unit:'个' },
+    { label:'在线推理服务', value:String(M.services), unit:'个' },
+    { label:'数据集', value:String(M.datasets), unit:'个' },
+    { label:'算力利用率', value:M.compute, unit:'%', target:'≤80%' }
+  ];
+
+  /* 三域卡片 */
+  var domainCards = '<div class="grid g3">'+ AI.domains.map(function(d){
+    return '<div class="card hoverable" data-dom="'+d.id+'">'+
+      '<div class="card-head"><h3><span class="ico" style="background:'+d.color+'1a;color:'+d.color+'">'+A.icon(d.icon,14)+'</span>'+A.esc(d.name)+'</h3>'+
+      '<span class="chip" style="background:'+d.color+'1a;color:'+d.color+'">'+d.caps.length+' 项能力</span></div>'+
+      '<p class="muted small" style="line-height:1.72;min-height:64px">'+A.esc(d.desc)+'</p>'+
+      '<div class="flex wrap gap6 mt12">'+d.caps.map(function(c){ return '<span class="chip n">'+A.esc(c)+'</span>'; }).join('')+'</div>'+
+    '</div>';
+  }).join('')+'</div>';
+
+  /* 模型全生命周期表 */
+  var modelRows = MODEL_ROWS.map(function(m){
+    return '<tr><td><b>'+A.esc(m.name)+'</b></td><td class="muted">'+A.esc(m.algo)+'</td>'+
+      '<td class="mono tiny">'+A.esc(m.ver)+'</td><td>'+A.esc(m.metric)+'</td><td>'+A.statusChip(m.status)+'</td></tr>';
+  }).join('');
+
+  var modelCard = '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('brain',13)+'</span>模型全生命周期管理</h3><span class="chip n">'+MODEL_ROWS.length+' 个模型</span></div>'+
+    '<div class="flex wrap gap6 mb12">'+
+      '<button class="btn sm" data-op="已提交训练任务，等待评测集验证">'+A.icon('plus',14)+'提交训练</button>'+
+      '<button class="btn sm" data-op="已按 20% 比例灰度发布新版本">'+A.icon('sync',14)+'灰度发布</button>'+
+      '<button class="btn sm primary" data-op="评测达标，已按版本切换至正式且不停机">'+A.icon('check',14)+'确认正式切换</button>'+
+      '<button class="btn sm ghost" data-op="已回滚至上一稳定版本">'+A.icon('refresh',14)+'一键回滚</button>'+
+    '</div>'+
+    '<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>模型</th><th>算法</th><th>版本</th><th>评估指标</th><th>状态</th></tr></thead><tbody>'+modelRows+'</tbody></table></div></div>';
+
+  /* 智能体管理 */
+  var agentGroups = GAS.scenes.map(function(sc){
+    var list = GAS.agentsByScene(sc.id);
+    return '<div class="mt16"><div class="flex center gap10 mb8">'+
+      '<span class="chip" style="background:'+sc.color+'1a;color:'+sc.color+'">'+A.icon(sc.icon,12)+' '+A.esc(sc.name)+'</span>'+
+      '<span class="tiny muted">'+list.length+' 个智能体</span></div>'+
+      '<div class="grid g2">'+ list.map(function(a){
+        var gray = GRAY.indexOf(a.id) >= 0;
+        return '<a class="list-item" href="agent.html?id='+a.id+'">'+
+          '<div class="li-ico" style="background:'+a.color+'1a;color:'+a.color+'">'+A.icon(a.icon,16)+'</div>'+
+          '<div class="li-main"><b>'+A.esc(a.name)+'</b><span>'+A.esc(a.tagline)+'</span></div>'+
+          '<span class="chip n">'+a.funcs.length+' 项</span>'+
+          (gray ? '<span class="chip o">灰度</span>' : '<span class="chip g">已发布</span>')+
+        '</a>';
+      }).join('')+'</div></div>';
+  }).join('');
+
+  var agentCard = '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('spark',13)+'</span>智能体管理</h3><span class="chip n">24 个智能体 · 三大场景</span></div>'+
+    '<div class="flex wrap gap6">'+['智能体编排','工具/知识挂载','提示词与约束配置','发布与版本','会话审计'].map(function(c){ return '<span class="chip">'+A.esc(c)+'</span>'; }).join('')+'</div>'+
+    agentGroups+'</div>';
+
+  /* 数据与算力管理 */
+  var dsRows = DS.map(function(x){
+    return '<tr><td><b>'+A.esc(x.name)+'</b></td><td class="mono small">'+A.esc(x.n)+'</td><td class="muted">'+A.esc(x.use)+'</td><td>'+A.statusChip(x.st)+'</td></tr>';
+  }).join('');
+
+  var rings = '<div class="flex wrap center" style="gap:22px">'+
+    '<div class="text-center"><div style="display:grid;place-items:center">'+A.ring({ pct:0.68, color:'#1877ff', sub:'训练算力池' })+'</div></div>'+
+    '<div class="text-center"><div style="display:grid;place-items:center">'+A.ring({ pct:0.52, color:'#12c2e9', sub:'推理算力池' })+'</div></div>'+
+    '<div class="text-center"><div style="display:grid;place-items:center">'+A.ring({ pct:0.41, color:'#7b61ff', sub:'数据存储池' })+'</div></div>'+
+    '<div style="flex:1;min-width:220px">'+A.hbars({ unit:'%', data:[
+      { k:'AI 算法组配额使用', v:82, color:'linear-gradient(90deg,#1877ff,#12c2e9)' },
+      { k:'数据中台组配额使用', v:64, color:'linear-gradient(90deg,#12c2e9,#0fb5c9)' },
+      { k:'业务场景组配额使用', v:38, color:'linear-gradient(90deg,#7b61ff,#12c2e9)' } ] })+'</div>'+
+    '</div>';
+
+  var computeCard = '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('gauge',13)+'</span>数据与算力管理</h3><span class="chip n">'+DS.length+' 个数据集</span></div>'+
+    '<div class="tbl-wrap mb16"><table class="tbl compact"><thead><tr><th>数据集</th><th>样本量</th><th>用途</th><th>状态</th></tr></thead><tbody>'+dsRows+'</tbody></table></div>'+
+    '<div class="alert o mb16">'+A.icon('refresh',15)+'<div>标注样本回流与再训练：置信度低于阈值的样本自动进入人工复核队列，复核结论回流数据集管理平台；回流样本达阈值即触发再训练，新模型评测达标后按版本切换、不停机。</div></div>'+
+    rings+'</div>';
+
+  /* 数据飞轮 */
+  var fly = '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('refresh',13)+'</span>数据飞轮闭环</h3><span class="chip p">自进化</span></div>'+
+    '<p class="muted small" style="line-height:1.72">闭环路径：数据接入 → 特征与训练 → 模型发布 → 智能体应用 → 业务反馈 → 样本回流再训练。'+
+    '置信度低于阈值的样本自动进入人工复核队列，复核结论既作为本次业务最终判定，也回流数据集管理平台并触发再训练；新模型评测达标后按版本切换、不停机。</p>'+
+    '<div class="flywheel mt16">'+ AI.flywheel.map(function(n,i){
+      return (i? '<span class="fw-arw">→</span>':'')+
+        '<div class="fw-node" style="'+(i===0?'background:var(--grad);color:#fff;border:none':'')+'">'+A.esc(n)+'<span class="fs">'+(i===0?'源':(i===AI.flywheel.length-1?'闭环':'环节'))+'</span></div>';
+    }).join('')+'</div></div>';
+
+  /* 模块协同 */
+  var collab = '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('flow',13)+'</span>模块协同关系</h3><span class="chip n">一底座 · 一平台 · 三场景</span></div>'+
+    '<div class="node-row">'+
+      '<div class="node on">智能体数据底座</div><span class="node-arrow">→</span>'+
+      '<div class="node on">AI能力底座</div><span class="node-arrow">→</span>'+
+      '<div class="node on">三场景智能体</div><span class="node-arrow">→</span>'+
+      '<div class="node done">业务反馈回流</div>'+
+    '</div>'+
+    '<p class="muted small mt12" style="line-height:1.72">数据底座供数（同源、口径统一）→ AI能力底座完成训推与编排（模型与智能体统一管理）→ 智能体在用户服务、管网运营、气源组织三大场景落地 → 业务反馈与低置信样本回流数据底座，形成闭环。</p>'+
+    '<div class="grid g3 mt12">'+
+      AI.domains.map(function(d){
+        return '<div class="stack-item"><div class="si-bar" style="background:'+d.color+'"></div><div class="si-main"><b>'+A.esc(d.name)+'</b><p>'+A.esc(d.desc)+'</p></div></div>';
+      }).join('')+
+    '</div></div>';
+
+  main.innerHTML =
+    '<div class="page-head"><div>'+
+      '<h1><span class="bar"></span>AI能力底座 <span class="chip p">'+A.esc(AI.name)+'</span></h1>'+
+      '<p>统一注册与管理模型与智能体：按版本路由调用、推理请求经推理代理收口，业务模块不直连平台。</p></div>'+
+      '<div class="acts">'+
+        '<button class="btn" data-act="publish">'+A.icon('upload',15)+'发布模型</button>'+
+        '<button class="btn primary" data-act="eval">'+A.icon('medal',15)+'模型评测</button>'+
+      '</div></div>'+
+    '<div class="grid g5 mt16">'+ kpis.map(function(k){ return A.kpiCard(k, k.label==='算力利用率'?'p':''); }).join('') +'</div>'+
+    '<div class="mt20">'+domainCards+'</div>'+
+    modelCard+agentCard+computeCard+fly+collab;
+
+  A.qsa('.page-head .acts [data-act]').forEach(function(b){
+    b.onclick = function(){
+      var act = b.getAttribute('data-act');
+      A.toast(act==='publish' ? '已发起模型发布：评测达标后按版本路由切换' : '已提交评测任务，正在计算准确率与 MAPE','g');
+    };
+  });
+  A.qsa('[data-op]').forEach(function(b){
+    b.onclick = function(){ A.toast(b.getAttribute('data-op'),'g'); };
+  });
+  main.addEventListener('click', function(e){
+    var t = e.target.closest('[data-dom]'); if(!t) return;
+    openDom(t.getAttribute('data-dom'));
+  });
+
+  function openDom(id){
+    var d = AI.domains.filter(function(x){ return x.id===id; })[0]; if(!d) return;
+    var body =
+      '<div class="flex center gap10 mb16">'+
+        '<div class="li-ico" style="width:38px;height:38px;border-radius:11px;background:'+d.color+'1a;color:'+d.color+'">'+A.icon(d.icon,18)+'</div>'+
+        '<div><b style="font-size:15px">'+A.esc(d.name)+'</b><div class="tiny muted mt8">'+A.esc(AI.name)+' · 能力域</div></div></div>'+
+      '<h4>能力说明</h4><p class="small" style="line-height:1.78">'+A.esc(d.desc)+'</p>'+
+      '<h4>域内能力</h4>'+
+      '<div class="flex wrap gap6">'+d.caps.map(function(c){ return '<span class="chip">'+A.esc(c)+'</span>'; }).join('')+'</div>'+
+      '<h4>可执行操作</h4>'+
+      (OPS[id]||[]).map(function(o){
+        return '<div class="list-item" data-op="'+A.esc(o.n)+'：'+A.esc(o.d)+'"><div class="li-ico">'+A.icon('check',15)+'</div>'+
+          '<div class="li-main"><b>'+A.esc(o.n)+'</b><span style="white-space:normal">'+A.esc(o.d)+'</span></div>'+
+          '<span class="chip n">执行</span></div>';
+      }).join('')+
+      '<div class="alert i mt16">'+A.icon('lock',15)+'<div>推理请求统一经推理代理收口，业务模块不直连平台；版本切换与回滚不停机，全程留痕可审计。</div></div>';
+    var dr = A.openDrawer(d.name, body, '<button class="btn ghost" data-act="close">'+A.icon('close',15)+'关闭</button>');
+    A.qsa('[data-op]', dr).forEach(function(el){ el.onclick = function(){ A.toast(el.getAttribute('data-op'),'g'); }; });
+    A.qsa('[data-act="close"]', dr).forEach(function(el){ el.onclick = function(){ A.closeAll(); }; });
+  }
+})();
+</script>
+</body>
+</html>

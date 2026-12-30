@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>首页 · 智慧燃气监管平台</title>
+<link rel="stylesheet" href="assets/css/main.css">
+<link rel="stylesheet" href="assets/css/pages.css">
+</head>
+<body>
+<script src="assets/js/data.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+(function(){
+  var GAS = window.GAS, A = window.App;
+  var s = A.mountShell('home'); if(!s) return;
+  var main = document.getElementById('main');
+  var p = s.persona, r = s.role;
+
+  /* ---------- 欢迎 banner ---------- */
+  var hero = '<div class="cockpit-hero fade-in">' +
+    '<h2>您好，'+A.esc(p.name)+'　<span style="font-size:13px;font-weight:600;opacity:.9">'+A.esc(p.title)+' · '+A.esc(p.dept)+'</span></h2>' +
+    '<p>'+A.esc(r.desc)+'</p>' +
+    '<div class="ch-tags"><span>'+A.esc(r.name)+' · '+A.esc(r.claim)+'</span><span>'+A.esc(r.ai)+'</span><span>主入口：'+A.esc(r.entry)+'</span></div>' +
+    '</div>';
+
+  /* ---------- 核心指标 ---------- */
+  var core = [
+    { label:'管网健康率', value:'94.2', unit:'%', target:'≥92%' },
+    { label:'隐患闭环率', value:'96.3', unit:'%', target:'≥95%' },
+    { label:'供销差率',   value:'1.8',  unit:'%', target:'≤2.0%', dir:'up' },
+    { label:'气质达标率', value:'99.2', unit:'%', target:'≥99%' },
+    { label:'月预测误差率', value:'2.6', unit:'%', target:'≤3%', dir:'up' },
+    { label:'抢修到场时长', value:'18.6', unit:'分钟', target:'≤30min' }
+  ];
+  var kpiBar = '<div class="cockpit-kpis mt16">' + core.map(function(k){ return A.kpiCard(k, k.label==='供销差率'?'g':''); }).join('') + '</div>';
+
+  /* ---------- 三大场景 ---------- */
+  var sceneCards = '<div class="grid g3 mt20">' + GAS.scenes.map(function(sc){
+    var n = GAS.agentsByScene(sc.id).length;
+    return '<div class="card hoverable" onclick="location.href=\'agents.html?scene='+sc.id+'\'">' +
+      '<div class="card-head"><h3><span class="ico" style="background:'+sc.color+'1a;color:'+sc.color+'">'+A.icon(sc.icon,14)+'</span>'+sc.name+'</h3>' +
+      '<span class="chip" style="background:'+sc.color+'1a;color:'+sc.color+'">'+n+' 个智能体</span></div>' +
+      '<p class="muted small" style="line-height:1.7;min-height:56px">'+A.esc(sc.desc)+'</p>' +
+      '<div class="flex wrap gap6 mt12">'+sc.spine.map(function(x){ return '<span class="chip n">'+x+'</span>'; }).join('')+'</div>' +
+      '<div class="divider"></div>' +
+      '<div class="grid g3" style="gap:8px">' + sc.kpis.slice(0,3).map(function(k){
+        return '<div><div class="tiny muted">'+k.label+'</div><div style="font-size:16px;font-weight:800">'+k.value+'<small style="font-size:10.5px;font-weight:600;color:var(--ink-3)"> '+k.unit+'</small></div></div>';
+      }).join('') + '</div>' +
+      '<div class="ac-foot" style="display:flex;justify-content:space-between;margin-top:12px;padding-top:11px;border-top:1px dashed var(--line)">' +
+      '<span class="tiny muted">'+A.esc(sc.goal)+'</span><span style="color:'+sc.color+';font-weight:700;font-size:12px">进入场景 →</span></div>' +
+      '</div>';
+  }).join('') + '</div>';
+
+  /* ---------- 智能体直达 + 数据飞轮 ---------- */
+  var hotAgents = ['us-meter','us-service','pn-onemap','pn-protect','gs-forecast','gs-quality'];
+  var quick = '<div class="card glass">' +
+    '<div class="card-head"><h3><span class="ico">'+A.icon('spark',13)+'</span>重点智能体直达</h3><span class="more" onclick="location.href=\'agents.html\'">全部 24 个 →</span></div>' +
+    GAS.agents.filter(function(a){ return hotAgents.indexOf(a.id)>=0; }).map(function(a){
+      return '<div class="list-item" onclick="location.href=\'agent.html?id='+a.id+'\'">' +
+        '<div class="li-ico" style="background:'+a.color+'1a;color:'+a.color+'">'+A.icon(a.icon,16)+'</div>' +
+        '<div class="li-main"><b>'+A.esc(a.name)+'</b><span>'+A.esc(a.tagline)+'</span></div>' +
+        '<span class="chip n">'+a.funcs.length+'项</span></div>';
+    }).join('') + '</div>';
+
+  var fly = '<div class="card">' +
+    '<div class="card-head"><h3><span class="ico">'+A.icon('refresh',13)+'</span>数据飞轮闭环</h3><span class="chip p">再训练</span></div>' +
+    '<p class="muted small" style="line-height:1.7">置信度低于阈值的样本自动进入人工复核队列，复核结论既是本次工单的最终判定，也作为标注样本回流至数据集管理平台并触发再训练；' +
+    '新模型经评测集达标后发布、按版本切换、不停机。</p>' +
+    '<div class="flywheel mt16">' + GAS.aiPlatform.flywheel.map(function(n,i){
+      return (i? '<span class="fw-arw">→</span>':'') +
+        '<div class="fw-node" style="'+(i===0?'background:var(--grad);color:#fff;border:none':'')+'">'+n+'<span class="fs">'+(i===0?'源':(i===5?'闭环':'环节'))+'</span></div>';
+    }).join('') + '</div>' +
+    '<div class="grid g3 mt16">' + GAS.aiPlatform.domains.map(function(d){
+      return '<div class="stack-item"><div class="si-bar" style="background:'+d.color+'"></div><div class="si-main">' +
+        '<b>'+d.name+'</b><p>'+A.esc(d.desc)+'</p></div></div>';
+    }).join('') + '</div></div>';
+
+  /* ---------- 考核指标响应总表 ---------- */
+  var targetTbl = '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('check',13)+'</span>关键考核指标响应总表</h3><span class="chip g">全部响应</span></div>' +
+    '<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>考核指标</th><th>指标要求</th><th>承载模块</th><th>状态</th></tr></thead><tbody>' +
+    GAS.targets.map(function(t){
+      var holder = { '安检隐患图像识别准确率':'us-audit', '管道保护识别准确率':'pn-protect', '关键设备识别准确率':'pn-dev-audit',
+        '管网健康评估排名符合率':'pn-health', '关阀关闭准确率':'pn-onemap', '停气范围覆盖准确率':'pn-onemap',
+        '月预测误差率':'gs-forecast', '气质不达标预警触发率':'gs-quality', '指标下钻溯源响应':'gs-cockpit' }[t.item];
+      var module = holder ? GAS.agentById(holder).name : '—';
+      return '<tr><td><b>'+t.item+'</b></td><td>'+t.target+'</td><td class="muted">'+module+'</td><td>'+A.statusChip('达标')+'</td></tr>';
+    }).join('') +
+    '</tbody></table></div></div>';
+
+  /* ---------- 四层用户与入口 ---------- */
+  var roleGrid = '<div class="card mt20"><div class="card-head"><h3><span class="ico">'+A.icon('users',13)+'</span>四层用户与承载界面</h3></div>' +
+    '<div class="grid g4">' + GAS.roles.map(function(rr){
+      return '<div class="stack-item"><div class="si-bar" style="background:'+rr.grad+'"></div><div class="si-main">' +
+        '<b>'+rr.name+' <span class="chip n">'+rr.claim+'</span></b>' +
+        '<p>'+A.esc(rr.sub)+'</p>' +
+        '<div class="tiny muted mt8">主入口：'+rr.systems.join(' · ')+'</div></div></div>';
+    }).join('') + '</div></div>';
+
+  /* ---------- 快捷导航 ---------- */
+  var shortcuts = [
+    { t:'三大场景驾驶舱', d:'用户服务 / 管网运营 / 气源组织', f:'cockpit.html', i:'screen', c:'#1877ff' },
+    { t:'业务工作台', d:'角色化待办、工单与闭环', f:'workbench.html', i:'grid', c:'#12c2e9' },
+    { t:'智能体中心', d:'24个智能体卡片进入业务操作', f:'agents.html', i:'spark', c:'#7b61ff' },
+    { t:'知识库', d:'五类已发布已质检知识', f:'knowledge.html', i:'book', c:'#0fb5c9' },
+    { t:'智能体数据底座', d:'13个子模块', f:'databank.html', i:'database', c:'#1877ff' },
+    { t:'AI能力底座', d:'训推 / 智能体 / 算力', f:'ai-platform.html', i:'brain', c:'#7b61ff' }
+  ];
+  var scRow = '<div class="grid g6 mt20">' + shortcuts.map(function(x){
+    return '<div class="card hoverable" style="padding:14px" onclick="location.href=\''+x.f+'\'">' +
+      '<div class="ac-ico" style="width:36px;height:36px;border-radius:11px;background:'+x.c+'1a;color:'+x.c+';display:grid;place-items:center">'+A.icon(x.i,18)+'</div>' +
+      '<b style="display:block;font-size:13px;margin:10px 0 3px">'+x.t+'</b><span class="tiny muted">'+x.d+'</span></div>';
+  }).join('') + '</div>';
+
+  main.innerHTML =
+    '<div class="page-head"><div><h1><span class="bar"></span>首页门户</h1>' +
+    '<p>'+GAS.brand.slogan+'　｜　'+GAS.brand.chain+'</p></div>' +
+    '<div class="acts"><button class="btn" onclick="location.href=\'miniapp.html\'">'+A.icon('chat',15)+'外部用户小程序</button>' +
+    '<button class="btn primary" onclick="location.href=\'cockpit.html\'">'+A.icon('screen',15)+'进入驾驶舱</button></div></div>' +
+    hero + kpiBar + sceneCards +
+    '<div class="grid g2 mt20">' + quick + fly + '</div>' +
+    targetTbl + roleGrid + scRow;
+})();
+</script>
+</body>
+</html>

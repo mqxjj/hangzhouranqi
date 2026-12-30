@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知识库 · 智慧燃气监管平台</title>
+<link rel="stylesheet" href="assets/css/main.css">
+<link rel="stylesheet" href="assets/css/pages.css">
+</head>
+<body>
+<script src="assets/js/data.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+(function(){
+  var GAS = window.GAS, A = window.App;
+  var s = A.mountShell('knowledge'); if(!s) return;
+  var main = document.getElementById('main');
+
+  var KB = GAS.knowledge;
+  var total = KB.categories.reduce(function(a,c){ return a + c.count; }, 0);
+  var activeCat = KB.categories[0].id;
+  var query = '';
+
+  /* 页面内联演示数值 */
+  var M = { hit:'91.4', qc:'98.6', unresolved:23, qcSample:1240 };
+
+  /* 超范围事项说明 */
+  var SCOPE = {
+    '非居工程报价':'不进入作答编排，按知识配置引导至客户经理或报价助手，不回传参考价，写入未解决/超范围队列供回流。',
+    '合同签订':'引导至客户经理按标准合同模板办理，不生成合同条款内容，不承诺签约条件与时限。',
+    '设计审查':'引导至设计审查流程，由专业人员出具结论，不作答设计参数、审图口径与时限。'
+  };
+
+  /* 运营队列演示数据 */
+  var QUEUE = [
+    { id:'Q-20260826-011', q:'非居报装工程报价大概多少？', type:'超范围', to:'报价助手 / 客户经理', st:'超范围' },
+    { id:'Q-20260826-008', q:'合同违约金怎么计算？', tag:'超范围', to:'客户经理', st:'超范围' },
+    { id:'Q-20260826-005', q:'老旧小区何时加装自闭阀？', type:'未命中', to:'人工坐席', st:'未命中' },
+    { id:'Q-20260825-019', q:'阶梯气价第三档怎么定？', type:'未命中', to:'客服专员 / 计费岗', st:'未命中' }
+  ];
+
+  function catsHtml(){
+    return KB.categories.map(function(c){
+      return '<div class="tab '+(c.id===activeCat?'on':'')+'" data-cat="'+c.id+'">'+
+        '<span style="width:18px;height:18px;border-radius:6px;display:inline-grid;place-items:center;background:'+c.color+'1a;color:'+c.color+'">'+A.icon(c.icon,12)+'</span>'+
+        c.name+'<span class="cnt">'+c.count+'</span></div>';
+    }).join('');
+  }
+
+  function currentItems(){
+    var q = (query||'').trim().toLowerCase();
+    if(q){
+      var out = [];
+      KB.categories.forEach(function(c){
+        c.items.forEach(function(it){
+          if((it.q+' '+it.a+' '+it.jump+' '+it.scene+' '+it.id).toLowerCase().indexOf(q) >= 0) out.push({ it:it, cat:c });
+        });
+      });
+      return out;
+    }
+    var cat = KB.categories.filter(function(c){ return c.id===activeCat; })[0] || KB.categories[0];
+    return cat.items.map(function(it){ return { it:it, cat:cat }; });
+  }
+
+  function listHtml(){
+    var rows = currentItems();
+    if(!rows.length){
+      return '<div class="empty"><div class="ei">'+A.icon('search',22)+'</div>'+
+        '<div style="font-weight:700;color:var(--ink-2)">未命中任何已发布、已质检知识</div>'+
+        '<div class="tiny mt8" style="line-height:1.7">按约束：不做推测性回答，本条已写入未解决队列，可转人工或引导至客户经理。</div></div>';
+    }
+    return '<div>' + rows.map(function(r){
+      var it = r.it, cat = r.cat;
+      return '<div class="list-item" data-id="'+it.id+'" data-cat="'+cat.id+'">'+
+        '<div class="li-ico" style="background:'+cat.color+'1a;color:'+cat.color+'">'+A.icon(cat.icon,16)+'</div>'+
+        '<div class="li-main"><b>'+A.esc(it.q)+'</b><span>'+A.esc(it.a)+'</span>'+
+          '<div class="flex wrap gap6 mt8">'+
+            '<span class="chip n mono">'+A.esc(it.id)+'</span>'+
+            '<span class="chip">'+A.esc(it.jump)+'</span>'+
+            '<span class="chip n">联络：'+A.esc(it.role)+'</span>'+
+            '<span class="chip n">场景：'+A.esc(it.scene)+'</span>'+
+            '<span class="chip n">'+A.esc(cat.name)+'</span>'+
+          '</div></div>'+
+        '<span style="color:var(--ink-4)">'+A.icon('arrow',15)+'</span></div>';
+    }).join('') + '</div>';
+  }
+
+  function paint(){
+    A.qs('#kbCats').innerHTML = catsHtml();
+    A.qs('#kbList').innerHTML = listHtml();
+    var n = currentItems().length;
+    A.qs('#kbCount').textContent = (query ? '检索命中 '+n+' 条' : '本类 '+n+' 条 · 全库 '+A.num(total)+' 条');
+  }
+
+  function openItem(id, catId){
+    var cat = KB.categories.filter(function(c){ return c.id===catId; })[0] || KB.categories[0];
+    var it = null;
+    cat.items.forEach(function(x){ if(x.id===id) it = x; });
+    if(!it) return;
+    var body =
+      '<div class="flex center gap10 mb16">'+
+        '<div class="li-ico" style="width:38px;height:38px;border-radius:11px;background:'+cat.color+'1a;color:'+cat.color+'">'+A.icon(cat.icon,18)+'</div>'+
+        '<div><b style="font-size:14px">'+A.esc(it.q)+'</b>'+
+        '<div class="tiny muted mt8">'+A.esc(it.id)+'　|　'+A.esc(cat.name)+'　|　场景：'+A.esc(it.scene)+'</div></div></div>'+
+      '<h4>完整答案</h4><p class="small" style="line-height:1.78">'+A.esc(it.a)+'</p>'+
+      '<h4>可跳转办理</h4>'+
+      '<div class="bubble" style="max-width:100%"><div class="card-in" data-act="jump" style="cursor:pointer">'+
+        '<div class="ci-t"><span>'+A.esc(it.jump)+'</span><span class="chip g">可直达</span></div>'+
+        '<div class="tiny muted mt8">点击进入对应业务办理入口，办理信息与本次会话关联，便于回溯。</div></div></div>'+
+      '<h4>推送联络人</h4>'+
+      '<div class="stack-item"><div class="si-bar" style="background:'+cat.color+'"></div><div class="si-main">'+
+        '<b>'+A.esc(it.role)+'</b><p>按知识配置推送至对口岗位，疑难件转人工跟进。</p></div></div>'+
+      '<h4>知识版本与质检状态</h4>'+
+      '<div class="flex wrap gap6 center"><span class="chip p">'+A.esc(KB.version)+'</span>'+
+        A.statusChip('通过')+'<span class="chip g">已发布</span><span class="chip n">已入索引</span>'+
+        '<span class="chip n">抽检样本 '+A.num(M.qcSample)+' 条</span></div>'+
+      '<div class="alert i mt16">'+A.icon('info',15)+'<div>约束：仅检索已发布、已质检知识；内部未公开制度不得入索引；未命中须明确告知未解决，禁止编造开通条件、时限和价格。</div></div>';
+
+    var d = A.openDrawer('知识详情', body,
+      '<button class="btn primary" data-act="push">'+A.icon('send',15)+'推送办理</button>');
+    A.qsa('[data-act]', d).forEach(function(el){
+      el.onclick = function(){
+        var act = el.getAttribute('data-act');
+        if(act==='jump') A.toast('已跳转至「'+it.jump+'」','g');
+        else A.toast('已推送至'+it.role+'，并纳入本次会话记录','g');
+      };
+    });
+  }
+
+  function openQueue(){
+    var body =
+      '<div class="alert o mb16">'+A.icon('alert',15)+'<div>未命中与超范围问题统一进入本队列，供知识运营回流与补编，避免反复无依据作答。</div></div>'+
+      '<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>问题</th><th>类型</th><th>处置去向</th><th>编号</th></tr></thead><tbody>'+
+      QUEUE.map(function(q){
+        return '<tr><td><b>'+A.esc(q.q)+'</b></td><td>'+A.statusChip(q.st)+'</td><td class="muted">'+A.esc(q.to)+'</td><td class="mono tiny">'+A.esc(q.id)+'</td></tr>';
+      }).join('')+'</tbody></table></div>'+
+      '<div class="mt16"><div class="tiny muted">当前待回流 '+QUEUE.length+' 条；本月累计未命中转人工 '+M.unresolved+' 条。</div></div>';
+    var d = A.openDrawer('知识运营队列', body,
+      '<button class="btn" data-act="export">'+A.icon('upload',15)+'导出回流清单</button>'+
+      '<button class="btn primary" data-act="dispatch">'+A.icon('send',15)+'派发补编</button>');
+    A.qsa('[data-act]', d).forEach(function(el){
+      el.onclick = function(){ A.toast('已提交：'+ (el.getAttribute('data-act')==='export'?'回流清单导出':'补编任务派发'),'g'); };
+    });
+  }
+
+  var kpis = [
+    { label:'知识类目', value:String(KB.categories.length), unit:'类' },
+    { label:'知识总条目', value:A.num(total), unit:'条' },
+    { label:'检索命中率', value:M.hit, unit:'%', target:'≥90%' },
+    { label:'质检通过率', value:M.qc, unit:'%', target:'≥98%' },
+    { label:'未命中转人工', value:String(M.unresolved), unit:'条/月', trend:'-6', dir:'up' }
+  ];
+
+  var sidePanel = '<div class="panel"><div class="panel-title"><span class="pbar-l"></span>知识运营与约束</div>'+
+    '<div class="panel-sub">仅检索已发布、已质检知识；内部未公开制度不得入索引。</div>'+
+    '<div class="grid g3" style="gap:10px">'+
+      '<div style="background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:10px"><div class="tiny muted">检索命中率</div><div style="font-size:19px;font-weight:800">'+M.hit+'<small style="font-size:11px;color:var(--ink-3)"> %</small></div></div>'+
+      '<div style="background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:10px"><div class="tiny muted">质检通过率</div><div style="font-size:19px;font-weight:800">'+M.qc+'<small style="font-size:11px;color:var(--ink-3)"> %</small></div></div>'+
+      '<div style="background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:10px"><div class="tiny muted">未命中转人工</div><div style="font-size:19px;font-weight:800">'+M.unresolved+'<small style="font-size:11px;color:var(--ink-3)"> 条</small></div></div>'+
+    '</div>'+
+    '<div class="divider"></div>'+
+    '<div style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:7px;margin-bottom:8px">'+A.icon('shield',14)+'超范围事项（不进入作答编排）</div>'+
+    KB.outOfScope.map(function(x){
+      return '<div class="list-item" style="cursor:default"><div class="li-ico" style="background:var(--risk-soft);color:var(--risk)">'+A.icon('close',15)+'</div>'+
+        '<div class="li-main"><b>'+A.esc(x)+'</b><span style="white-space:normal">'+A.esc(SCOPE[x]||'')+'</span></div></div>';
+    }).join('')+
+    '<div class="alert o mt12">'+A.icon('alert',15)+'<div>上述三类事项不进入作答编排，统一引导至客户经理或报价助手，不回传参考价，并写入未解决/超范围队列供知识回流。</div></div>'+
+    '<div class="alert i mt12">'+A.icon('refresh',15)+'<div>问数网关超时或知识服务不可用时，回退至已发布条目摘要作答，并自动转人工；全程不编造未质检内容。</div></div>'+
+    '</div>';
+
+  main.innerHTML =
+    '<div class="page-head"><div>'+
+      '<h1><span class="bar"></span>知识库 <span class="chip p">'+A.esc(KB.version)+'</span></h1>'+
+      '<p>'+A.esc(KB.note)+'</p></div>'+
+      '<div class="acts">'+
+        '<button class="btn" data-act="new">'+A.icon('plus',15)+'新建知识</button>'+
+        '<button class="btn primary" data-act="queue">'+A.icon('flow',15)+'知识运营队列</button>'+
+      '</div></div>'+
+    '<div class="grid g5 mt16">'+ kpis.map(function(k){ return A.kpiCard(k, (k.label==='检索命中率'||k.label==='质检通过率')?'g':''); }).join('') +'</div>'+
+    '<div class="grid mt20" style="grid-template-columns:1.75fr 1fr;align-items:start">'+
+      '<div class="card">'+
+        '<div class="card-head"><h3><span class="ico">'+A.icon('book',13)+'</span>知识目录与检索</h3><span class="chip n" id="kbCount"></span></div>'+
+        '<div style="position:relative" class="mb12">'+
+          '<input class="inp" id="kbSearch" placeholder="输入关键词，按问题或答案实时过滤…" style="padding-left:34px">'+
+          '<span style="position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--ink-3);line-height:0">'+A.icon('search',15)+'</span>'+
+        '</div>'+
+        '<div class="tabs pill" id="kbCats">'+catsHtml()+'</div>'+
+        '<div id="kbList" class="mt12"></div>'+
+      '</div>'+
+      sidePanel+
+    '</div>';
+
+  A.qs('#kbCats').onclick = function(e){
+    var t = e.target.closest('[data-cat]'); if(!t) return;
+    activeCat = t.getAttribute('data-cat');
+    query = ''; A.qs('#kbSearch').value = '';
+    paint();
+  };
+  A.qs('#kbSearch').oninput = function(){ query = this.value; paint(); };
+  A.qs('#kbList').onclick = function(e){
+    var t = e.target.closest('[data-id]'); if(!t) return;
+    openItem(t.getAttribute('data-id'), t.getAttribute('data-cat'));
+  };
+  A.qsa('.page-head .acts [data-act]').forEach(function(b){
+    b.onclick = function(){
+      var act = b.getAttribute('data-act');
+      if(act==='queue') openQueue();
+      else A.toast('已进入新建知识流程，需经质检通过后发布入索引','g');
+    };
+  });
+
+  paint();
+})();
+</script>
+</body>
+</html>

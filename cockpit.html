@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>驾驶舱 · 智慧燃气监管平台</title>
+<link rel="stylesheet" href="assets/css/main.css">
+<link rel="stylesheet" href="assets/css/pages.css">
+</head>
+<body>
+<script src="assets/js/data.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+(function(){
+  'use strict';
+  var GAS = window.GAS, A = window.App;
+  var s = A.mountShell('cockpit'); if(!s) return;
+  var main = document.getElementById('main');
+
+  var q = new URLSearchParams(location.search);
+  var STATE = {
+    scene: (q.get('scene') && GAS.sceneById(q.get('scene'))) ? q.get('scene') : 'user',
+    org: q.get('org') || '集团',
+    closeSrc: '全部',
+    hzSel: -1,
+    devSel: 0,
+    drill: 0,
+    drillBr: null,
+    drillCat: null
+  };
+
+  /* ======================================================================
+     内联演示数据（未在 data.js 中的少量补充，保持业务合理）
+     ====================================================================== */
+  var D = {
+    closeSource: {
+      '全部': { find: 2340, done: 2153, doing: 187, late: 34 },
+      '入户': { find: 1476, done: 1355, doing: 121, late: 21 },
+      '户外': { find: 864,  done: 798,  doing: 66,  late: 13 }
+    },
+    serviceInfo: [
+      { t: '居民用户',    hu: '190.2', gas: '8,420',  yj: '1,860', af: '2,140', cl: '96.3%' },
+      { t: '非居民用户',  hu: '6.2',   gas: '24,820', yj: '640',   af: '386',   cl: '98.1%' }
+    ],
+    branchHazard: [
+      { k: '东城分公司', v: 42 }, { k: '西城分公司', v: 38 }, { k: '高新分公司', v: 31 },
+      { k: '北城分公司', v: 29 }, { k: '经开分公司', v: 24 }, { k: '新城分公司', v: 23 }
+    ],
+    catHazard: [
+      { k: '管道锈蚀', v: 56 }, { k: '软管老化', v: 48 }, { k: '设备缺损', v: 39 },
+      { k: '第三方施工', v: 26 }, { k: '其他', v: 18 }
+    ],
+    hazardDetail: [
+      { code: 'HZ-PN-2601', branch: '东城分公司', cat: '管道锈蚀',   pos: '文德路 DN300 中压',   level: '重大', days: '18' },
+      { code: 'HZ-PN-2602', branch: '东城分公司', cat: '第三方施工', pos: '石桥路工地旁 DN200',   level: '重大', days: '6' },
+      { code: 'HZ-PN-2607', branch: '东城分公司', cat: '管道锈蚀',   pos: '湖墅南路 DN200',       level: '一般', days: '24' },
+      { code: 'HZ-PN-2611', branch: '东城分公司', cat: '软管老化',   pos: '朝晖六区 立管',        level: '一般', days: '12' },
+      { code: 'HZ-PN-2620', branch: '西城分公司', cat: '软管老化',   pos: '文元路 引入管',        level: '一般', days: '9' },
+      { code: 'HZ-PN-2625', branch: '西城分公司', cat: '设备缺损',   pos: '古榕阀室 阀门井',      level: '较大', days: '15' },
+      { code: 'HZ-PN-2631', branch: '高新分公司', cat: '设备缺损',   pos: '滨盛路 测试桩',        level: '一般', days: '21' },
+      { code: 'HZ-PN-2644', branch: '北城分公司', cat: '其他',       pos: '南苑街道 调压箱',      level: '轻微', days: '7' }
+    ],
+    stationYoY: [
+      { k: '巡检覆盖率',     v: '99.1%',   yoy: '+0.3pp',  qoq: '+0.1pp' },
+      { k: '隐患闭环率',     v: '96.3%',   yoy: '-0.6pp',  qoq: '-0.2pp' },
+      { k: '抢修到场时长',   v: '18.6min', yoy: '-2.1min', qoq: '+0.4min' },
+      { k: '设备保养完成率', v: '97.0%',   yoy: '+1.2pp',  qoq: '-0.3pp' }
+    ],
+    alerts: [
+      { t: '13:20', lv: 'r', s: '中压管段压力异常波动', d: '文德路区段 ±7%，已自动派单复核' },
+      { t: '12:58', lv: 'o', s: '测试桩数据中断',       d: '离线 22 分钟，待现场核查' },
+      { t: '12:41', lv: 'i', s: '第三方施工告警',       d: '围挡进入管线保护范围，已推送监护' }
+    ],
+    balance: { need: '1,028 万方/日', contract: '1,000 万方/日', gap: '-28 万方/日', lng: 'LNG 气化补充 30 万方/日', verdict: '供需平衡（已覆盖缺口）' },
+    rules: [
+      { name: '巡检路线覆盖规则', cond: '同一区段连续 ≥ 3 次漏检', thr: '3 次', hit: true,
+        concl: '文德路 D300 中压区段欠检集中于同一区段且连续 3 个月发生 → 判为排班路线未覆盖，建议重排巡检路线补盲' },
+      { name: '隐患闭环瓶颈规则', cond: '闭环率环比下降 ≥ 0.5pp', thr: '0.5pp', hit: true,
+        concl: '隐患闭环率环比下降 0.6pp → 瓶颈定位在复核环节等待时长上升（平均 +38 分钟），建议增配复核人力或前置疑难件分流' },
+      { name: '抢修到场时长规则', cond: '到场时长 > 30min 占比 ≥ 5%', thr: '5%', hit: false,
+        concl: '本月未触发（占比 1.8% < 5%）' }
+    ],
+    tasks: [
+      { id: 'T-2601', title: '重排文德路区段巡检路线', basis: '欠检集中于文德路 D300 中压区段且连续 3 个月发生', act: '补盲排班，纳入下月巡检计划并加密频次', when: '2026-11-01 生效', to: '巡检智能排班助手 → 运行站长待办' },
+      { id: 'T-2602', title: '复核环节提效专项',       basis: '复核平均等待时长 +38 分钟，隐患闭环率下降 0.6pp', act: '增设晚间复核时段并将疑难件前置分流', when: '2026-10-25 生效', to: '运行站长待办' },
+      { id: 'T-2603', title: '高风险管段优先检修',     basis: '抢修频次高的管段健康等级下调为「关注 / 风险」', act: '列入年度更新改造计划并安排专项整治', when: '2026-11-15 生效', to: '管网运营门户 → 检修计划' }
+    ],
+    decTrend: { labels: ['2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09'], buy: [29800, 30560, 31240, 32180, 32740, 33240] },
+    mapeTrend: { labels: ['2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09'], mape: [3.4, 3.2, 3.1, 3.0, 2.8, 2.6] }
+  };
+
+  /* 一张图设备点位（五类信息同屏用） */
+  var DEVS = [
+    { cls: 'station', x: 24, y: 28, id: 'Z-0801', name: '东门站', type: '调压站',
+      base: '编号 Z-0801 · 调压站 · 管径 DN500 · 材质 钢 · 启用 2009 · 权属 城东分公司',
+      maint: '最近保养 2026-08-12（合格）· 下次计划 2026-11-12 · 在库保养记录 38 条',
+      repair: '近 12 个月 3 次 · 最近 2026-05-06 调压器膜片更换', risk: '一般隐患 1 项（进出口法兰轻微渗漏），已派单整改', site: '周边无在监工地' },
+    { cls: 'station', x: 74, y: 24, id: 'Z-0802', name: '西门站', type: '调压站',
+      base: '编号 Z-0802 · 调压站 · 管径 DN400 · 材质 钢 · 启用 2012 · 权属 城西分公司',
+      maint: '最近保养 2026-07-20（合格）· 下次计划 2026-10-20 · 在库保养记录 31 条',
+      repair: '近 12 个月 1 次 · 最近 2026-03-11 过滤器排污', risk: '无在册隐患', site: '周边无在监工地' },
+    { cls: 'valve', x: 44, y: 48, id: 'V-2317', name: '翠园阀门井', type: '阀门井',
+      base: '编号 V-2317 · 阀门井 · 管径 DN300 · 材质 钢 · 启用 2011 · 权属 东城分公司',
+      maint: '最近保养 2026-08-02（合格）· 下次计划 2026-11-02 · 在库保养记录 26 条',
+      repair: '近 12 个月 2 次 · 最近 2025-11-22 阀杆密封更换', risk: '重大隐患 1 项（井盖沉降 3.2cm，位于机动车道），已即时派单', site: '周边 1 个在监工地（通信管沟）' },
+    { cls: 'valve', x: 62, y: 66, id: 'V-2318', name: '文德路阀门井', type: '阀门井',
+      base: '编号 V-2318 · 阀门井 · 管径 DN300 · 材质 钢 · 启用 2011 · 权属 东城分公司',
+      maint: '最近保养 2026-06-18（合格）· 下次计划 2026-09-18 · 在库保养记录 22 条',
+      repair: '近 12 个月 0 次', risk: '无在册隐患', site: '文德路工地旁，已布设硬隔离' },
+    { cls: 'gauge', x: 36, y: 70, id: 'P-1102', name: '压力在线监测点', type: '压力计',
+      base: '编号 P-1102 · 压力在线监测 · 管径 DN200 · 启用 2020 · 权属 东城分公司',
+      maint: '最近校准 2026-09-01（合格）· 下次计划 2026-12-01 · 在库记录 11 条',
+      repair: '近 12 个月 0 次', risk: '无在册隐患', site: '周边无在监工地' },
+    { cls: 'gauge', x: 80, y: 52, id: 'P-1108', name: '流量在线监测点', type: '流量计',
+      base: '编号 P-1108 · 流量在线监测 · 管径 DN300 · 启用 2019 · 权属 城西分公司',
+      maint: '最近校准 2026-08-25（合格）· 下次计划 2026-11-25 · 在库记录 14 条',
+      repair: '近 12 个月 1 次 · 最近 2026-02-09 探头清洗', risk: '关注：近 30 天流量波动 ±6%，建议核查', site: '周边无在监工地' },
+    { cls: 'test', x: 16, y: 58, id: 'T-0432', name: '测试桩 0432', type: '测试桩',
+      base: '编号 T-0432 · 测试桩 · 材质 钢 · 启用 2015 · 权属 城西分公司',
+      maint: '最近巡检 2026-08-30 · 下次计划 2026-11-30 · 在库记录 9 条',
+      repair: '近 12 个月 0 次', risk: '无在册隐患', site: '周边无在监工地' },
+    { cls: 'test', x: 30, y: 20, id: 'T-0511', name: '测试桩 0511', type: '测试桩',
+      base: '编号 T-0511 · 测试桩 · 材质 钢 · 启用 2016 · 权属 城东分公司',
+      maint: '最近巡检 2026-08-18 · 下次计划 2026-11-18 · 在库记录 8 条',
+      repair: '近 12 个月 0 次', risk: '无在册隐患', site: '周边无在监工地' },
+    { cls: 'hot', x: 52, y: 38, id: 'W-2317', name: '爆管预警点', type: '风险隐患',
+      base: '编号 W-2317 · 中压管段风险点 · 管径 DN300 · 权属 东城分公司',
+      maint: '最近巡检 2026-09-10（异常）· 下次计划 2026-09-25',
+      repair: '近 12 个月 4 次 · 最近 2026-09-02 接口渗漏抢修', risk: '重大隐患 1 项（管段老化 + 周边第三方施工），已触发一级预警', site: '石桥路工地在管线正上方，保护措施缺失' }
+  ];
+
+  /* ======================================================================
+     工具
+     ====================================================================== */
+  function esc(v){ return A.esc(v); }
+  function org(){ var f = GAS.demo.oneMap.orgs.filter(function(x){ return x.name === STATE.org; }); return f[0] || GAS.demo.oneMap.orgs[0]; }
+
+  /* ======================================================================
+     页头 / Hero / 切换器
+     ====================================================================== */
+  function pageHead(){
+    return '<div class="page-head"><div><h1><span class="bar"></span>三大场景驾驶舱</h1>' +
+      '<p>' + esc(GAS.brand.slogan) + '　｜　' + esc(GAS.brand.chain) + '　｜　统一口径 · 一次登记 · 跨层级下钻</p></div>' +
+      '<div class="acts">' +
+      '<button class="btn" onclick="App.toast(\'已刷新实时数据（演示）\',\'g\')">' + A.icon('refresh', 15) + '刷新数据</button>' +
+      '<button class="btn" onclick="App.toast(\'报表已导出（演示）\',\'g\')">' + A.icon('upload', 15) + '导出报表</button>' +
+      '<button class="btn primary" onclick="cycleScene()">' + A.icon('screen', 15) + '切换场景</button>' +
+      '</div></div>';
+  }
+
+  function heroBlock(){
+    var cur = GAS.sceneById(STATE.scene);
+    return '<div class="cockpit-hero fade-in"><h2>三大场景驾驶舱 · ' + esc(cur.short) + '</h2>' +
+      '<p>' + esc(GAS.brand.desc) + '</p>' +
+      '<div class="ch-tags"><span>' + esc(GAS.brand.slogan) + '</span><span>当前口径：' + esc(STATE.org) + '级</span>' +
+      GAS.scenes.map(function(sc){ return '<span>' + esc(sc.short) + '</span>'; }).join('') +
+      '</div></div>';
+  }
+
+  function switchBlock(){
+    var sceneTabs = '<div class="tabs pill">' + GAS.scenes.map(function(sc){
+      return '<div class="tab' + (sc.id === STATE.scene ? ' on' : '') + '" onclick="switchScene(\'' + sc.id + '\')">' +
+        A.icon(sc.icon, 14) + ' ' + esc(sc.short) + '</div>';
+    }).join('') + '</div>';
+    var orgTabs = '<div class="tabs pill">' + GAS.demo.oneMap.orgs.map(function(o){
+      return '<div class="tab' + (o.name === STATE.org ? ' on' : '') + '" onclick="setOrg(\'' + o.name + '\')" title="管辖里程 ' + esc(o.mileage) + '">' +
+        esc(o.name) + ' <span style="opacity:.7;font-size:11px;margin-left:4px">' + esc(o.mileage) + '</span></div>';
+    }).join('') + '</div>';
+    return '<div class="card mt16"><div style="display:flex;gap:28px;flex-wrap:wrap">' +
+      '<div><div class="tiny muted mb8">场景切换</div>' + sceneTabs + '</div>' +
+      '<div><div class="tiny muted mb8">组织层级（指标口径随层级过滤）</div>' + orgTabs + '</div>' +
+      '</div></div>';
+  }
+
+  function orgBar(){
+    var o = org();
+    return '<div class="alert i mt16">' + A.icon('layers', 15) +
+      '<div>当前指标口径：<b>' + esc(o.name) + '级</b>，管辖管网里程 <b>' + esc(o.mileage) + '</b>；层级切换后各指标按管辖范围过滤，口径一次登记、跨层级不重算。</div></div>';
+  }
+
+  /* ======================================================================
+     情景一：用户服务驾驶舱
+     ====================================================================== */
+  function hzRank(h){ var l = h.level; if(l.indexOf('一类') >= 0) return 2; if(l.indexOf('二类') >= 0 || l.indexOf('三类') >= 0 || l.indexOf('四类') >= 0) return 1; return 0; }
+
+  function stateBar(label, val, total, cls){
+    var pct = Math.round(val / total * 1000) / 10;
+    return '<div class="mb12"><div class="flex between center" style="font-size:12.5px;margin-bottom:5px"><span class="muted-2">' + label + '</span>' +
+      '<b>' + A.num(val) + ' <span class="tiny muted">' + pct + '%</span></b></div>' +
+      '<div class="pbar ' + (cls || '') + '"><i style="width:' + pct + '%"></i></div></div>';
+  }
+
+  function gradeCard(){
+    var hz = GAS.demo.hazards, cnt = [0, 0, 0];
+    hz.forEach(function(h){ cnt[hzRank(h)]++; });
+    var donut = A.donut({
+      data: [
+        { k: '重大隐患', v: cnt[2], color: '#f04438' },
+        { k: '一般隐患', v: cnt[1], color: '#f79009' },
+        { k: '安全 / 轻微', v: cnt[0], color: '#12b76a' }
+      ], center: String(hz.length), centerSub: '隐患合计'
+    });
+    return '<div class="card"><div class="card-head"><h3><span class="ico">' + A.icon('chart', 13) + '</span>隐患分级智能统计</h3><span class="chip p">三级归并</span></div>' +
+      donut +
+      '<p class="tiny muted mt12">分级来自安检识别导则类别归并，全公司同一口径：重大 = A.1 / A.5、B.2 / B.4 / B.7 等即查即改项；一般 = 四类 / 五类整改项。</p>' +
+      '<div class="divider"></div>' +
+      '<div class="grid g2" style="gap:10px">' +
+      '<div class="stack-item"><div class="si-bar" style="background:#1877ff"></div><div class="si-main"><b>居民隐患</b><p>附录 A 共 ' + hz.filter(function(h){ return h.scope === '居民'; }).length + ' 项</p></div></div>' +
+      '<div class="stack-item"><div class="si-bar" style="background:#7b61ff"></div><div class="si-main"><b>非居隐患</b><p>附录 B 共 ' + hz.filter(function(h){ return h.scope === '非居'; }).length + ' 项</p></div></div>' +
+      '</div></div>';
+  }
+
+  function closeCard(){
+    var d = D.closeSource[STATE.closeSrc], pct = Math.round(d.done / d.find * 1000) / 10;
+    return '<div class="card"><div class="card-head"><h3><span class="ico">' + A.icon('check', 13) + '</span>隐患状态分布与督办</h3><span class="chip g">累计闭环率 96.3%</span></div>' +
+      '<div class="tabs pill mb12">' + ['全部', '入户', '户外'].map(function(x){
+        return '<div class="tab' + (x === STATE.closeSrc ? ' on' : '') + '" onclick="setCloseSrc(\'' + x + '\')">' + x + '</div>';
+      }).join('') + '</div>' +
+      '<div class="grid g2" style="gap:6px 20px">' +
+      stateBar('发现（本期）', d.find, d.find, '') +
+      stateBar('销号', d.done, d.find, 'g') +
+      stateBar('整改中', d.doing, d.find, 'o') +
+      stateBar('超时未整改', d.late, d.find, 'r') +
+      '</div>' +
+      '<div class="alert i mt8">' + A.icon('info', 14) + '<div>本期销号率 ' + pct + '%；按来源筛选「入户 / 户外」，超时清单自动进入督办队列。</div></div></div>';
+  }
+
+  function userMap(){
+    var _tz = ' translateZ(18px)';
+    var pipes = [
+      { c: 'mp', s: 'left:6%;top:24%;width:44%;transform:rotate(8deg)' + _tz },
+      { c: 'lp', s: 'left:8%;top:52%;width:56%;transform:rotate(-5deg)' + _tz },
+      { c: 'lp', s: 'left:30%;top:74%;width:48%;transform:rotate(9deg)' + _tz },
+      { c: 'mp', s: 'left:46%;top:34%;width:40%;transform:rotate(-12deg)' + _tz }
+    ];
+    var pts = [[18, 26], [33, 18], [49, 30], [64, 22], [76, 44], [59, 62], [43, 72], [27, 58], [14, 45]];
+    var hzPts = GAS.demo.hazards.map(function(h, i){
+      var p = pts[i];
+      return '<div class="map-pt hot" data-hz="' + i + '" title="' + esc(h.name) + '" style="left:' + p[0] + '%;top:' + p[1] + '%;cursor:pointer" onclick="pickHazard(' + i + ')"></div>';
+    }).join('');
+    return '<div class="map-mock-wrap"><div class="map-mock" style="min-height:420px"><div class="map-grid"></div>' +
+      pipes.map(function(p){ return '<div class="map-el pipe ' + p.c + '" style="' + p.s + '"></div>'; }).join('') +
+      hzPts +
+      '<div class="map-pt test" style="left:88%;top:66%"></div><div class="map-pt gauge" style="left:20%;top:82%"></div>' +
+      '<div class="map-legend"><span><i style="background:#f79009"></i>中压管网</span><span><i style="background:#1877ff"></i>低压管网</span>' +
+      '<span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#f04438;margin-right:5px;vertical-align:middle"></i>隐患点</span>' +
+      '<span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#12b76a;margin-right:5px;vertical-align:middle"></i>测试点</span></div></div></div>';
+  }
+
+  function hzListCard(){
+    return '<div class="card"><div class="card-head"><h3><span class="ico">' + A.icon('alert', 13) + '</span>隐患清单</h3><span class="chip o">' + GAS.demo.hazards.length + ' 项</span></div>' +
+      '<div id="hzList" style="max-height:420px;overflow:auto;margin:-4px -4px 0">' +
+      GAS.demo.hazards.map(function(h, i){
+        var r = hzRank(h);
+        var bg = r === 2 ? '#fdecea' : r === 1 ? '#fff4e5' : '#e6f7ee';
+        var col = r === 2 ? '#f04438' : r === 1 ? '#f79009' : '#12b76a';
+        return '<div class="hz-i list-item" data-hz="' + i + '" onclick="pickHazard(' + i + ')" style="align-items:flex-start;padding:9px 10px">' +
+          '<div class="li-ico" style="background:' + bg + ';color:' + col + ';width:28px;height:28px">' + A.icon('alert', 14) + '</div>' +
+          '<div class="li-main"><b>' + esc(h.name) + '</b><span style="white-space:normal">' + esc(h.scope) + ' · ' + esc(h.part) + ' · 导则 ' + esc(h.code) + '</span></div>' +
+          A.statusChip(r === 2 ? '重大' : r === 1 ? '一般' : '轻微') + '</div>';
+      }).join('') + '</div>' +
+      '<p class="tiny muted mt8">点击清单项高亮地图对应隐患点，点击地图点定位清单。</p></div>';
+  }
+
+  function serviceTable(){
+    return '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('users', 13) + '</span>居民 / 非居服务基础信息</h3><span class="chip n">' + esc(STATE.org) + '级</span></div>' +
+      '<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>用户类别</th><th>户数（万户）</th><th>月用气量（万方）</th><th>优家销售（万元）</th><th>售后工单（单）</th><th>闭环率</th></tr></thead><tbody>' +
+      D.serviceInfo.map(function(r){
+        return '<tr><td><b>' + esc(r.t) + '</b></td><td>' + r.hu + '</td><td>' + r.gas + '</td><td>' + r.yj + '</td><td>' + r.af + '</td><td>' + esc(r.cl) + '</td></tr>';
+      }).join('') +
+      '<tr style="font-weight:700"><td>合计</td><td>196.4</td><td>33,240</td><td>2,500</td><td>2,526</td><td>96.3%</td></tr>' +
+      '</tbody></table></div>' +
+      '<p class="tiny muted mt12">户数、用气量、工单闭环、优家销售及售后按组织层级下钻；数据来自用户服务大屏驾驶舱已对齐结果。</p></div>';
+  }
+
+  function userScene(){
+    var kpiBar = '<div class="cockpit-kpis mt16">' + GAS.sceneById('user').kpis.map(function(k){
+      return A.kpiCard(k, k.label === '隐患闭环率' ? 'g' : '');
+    }).join('') +
+      A.kpiCard({ label: '超期未整改', value: '34', unit: '单', target: '持续压降' }, 'o') +
+      A.kpiCard({ label: '工单当日闭环率', value: '87.4', unit: '%', target: '≥85%' }) + '</div>';
+
+    var row1 = '<div class="grid g2 mt16">' + gradeCard() + closeCard() + '</div>';
+
+    var mapRow = '<div class="mt16" style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">' +
+      '<div class="card" style="flex:2;min-width:360px"><div class="card-head"><h3><span class="ico">' + A.icon('map', 13) + '</span>隐患动态地图</h3><span class="chip r">9 处隐患上图</span></div>' + userMap() + '</div>' +
+      '<div style="flex:1;min-width:300px">' + hzListCard() + '</div>' +
+      '</div>';
+
+    return orgBar() + kpiBar + row1 + mapRow + serviceTable();
+  }
+
+  /* ======================================================================
+     情景二：管网运营驾驶舱
+     ====================================================================== */
+  function orgPanel(){
+    return '<div class="card"><div class="card-head"><h3><span class="ico">' + A.icon('flow', 13) + '</span>组织四级架构</h3></div>' +
+      GAS.demo.oneMap.orgs.map(function(o){
+        var on = o.name === STATE.org;
+        return '<div class="list-item" onclick="setOrg(\'' + o.name + '\')" style="' + (on ? 'background:var(--brand-soft);border-color:#bfd5ff' : '') + '">' +
+          '<div class="li-ico">' + A.icon('layers', 14) + '</div>' +
+          '<div class="li-main"><b>' + esc(o.name) + '级</b><span>管辖里程 ' + esc(o.mileage) + '</span></div>' +
+          '<span class="chip n">' + A.icon('arrow', 11) + '</span></div>';
+      }).join('') +
+      '<p class="tiny muted mt12">点击层级按管辖范围下钻，指标口径逐级收敛。</p></div>';
+  }
+
+  function layerPanel(){
+    return '<div class="card"><div class="card-head"><h3><span class="ico">' + A.icon('layers', 13) + '</span>五类业务数据图层</h3><span class="chip">全开</span></div>' +
+      GAS.demo.oneMap.layers.map(function(l, i){
+        return '<div class="flex between center" style="padding:8px 0;border-bottom:1px dashed var(--line)">' +
+          '<div style="min-width:0;padding-right:8px"><b style="font-size:12.5px">' + esc(l.name) + '</b>' +
+          '<div class="tiny muted">' + esc(l.src) + ' · 更新 ' + esc(l.freq) + ' · 在库 ' + A.num(l.count) + '</div></div>' +
+          '<div class="switch on" onclick="toggleLayer(this,' + i + ')"></div></div>';
+      }).join('') +
+      '<p class="tiny muted mt12">五类数据以设备编号与空间坐标为主键，与 GIS 底图关联。</p></div>';
+  }
+
+  function mapLegend(){
+    function dot(c, t){ return '<span><i style="display:inline-block;width:9px;height:9px;border-radius:50%;background:' + c + ';margin-right:5px;vertical-align:middle"></i>' + t + '</span>'; }
+    return '<div class="map-legend">' +
+      '<span><i style="background:#f04438"></i>高压</span><span><i style="background:#f79009"></i>中压</span><span><i style="background:#1877ff"></i>低压</span>' +
+      dot('#7b61ff', '调压站') + dot('#1877ff', '阀门井') + dot('#0fb5c9', '在线监测') + dot('#12b76a', '测试桩') + dot('#f04438', '风险点') + '</div>';
+  }
+
+  function networkMap(){
+    var _tz = ' translateZ(18px)';
+    var pipes = [
+      { c: 'hp', s: 'left:4%;top:30%;width:52%;transform:rotate(6deg)' + _tz },
+      { c: 'hp', s: 'left:30%;top:16%;width:40%;transform:rotate(-14deg)' + _tz },
+      { c: 'mp', s: 'left:10%;top:52%;width:58%;transform:rotate(-4deg)' + _tz },
+      { c: 'mp', s: 'left:22%;top:72%;width:44%;transform:rotate(10deg)' + _tz },
+      { c: 'lp', s: 'left:8%;top:82%;width:50%;transform:rotate(0deg)' + _tz },
+      { c: 'lp', s: 'left:48%;top:58%;width:38%;transform:rotate(24deg)' + _tz },
+      { c: 'mp', s: 'left:52%;top:38%;width:40%;transform:rotate(-10deg)' + _tz }
+    ];
+    var pts = DEVS.map(function(dv, i){
+      return '<div class="map-pt ' + dv.cls + '" data-dev="' + i + '" title="' + esc(dv.name) + '（编号 ' + esc(dv.id) + '）" style="left:' + dv.x + '%;top:' + dv.y + '%;cursor:pointer" onclick="pickDevice(' + i + ')"></div>';
+    }).join('');
+    return '<div class="map-mock-wrap"><div class="map-mock" id="netMap" style="min-height:440px"><div class="map-grid"></div>' +
+      pipes.map(function(p){ return '<div class="map-el pipe ' + p.c + '" style="' + p.s + '"></div>'; }).join('') +
+      pts + mapLegend() + '</div></div>';
+  }
+
+  function kpiPanel(){
+    var units = ['个', '处', '个', '起'];
+    return '<div class="card"><div class="card-head"><h3><span class="ico">' + A.icon('gauge', 13) + '</span>全域运行指标</h3><span class="chip">' + esc(STATE.org) + '级</span></div>' +
+      '<div class="grid g2" style="gap:10px">' +
+      GAS.demo.oneMap.kpis.map(function(k, i){ return A.kpiCard({ label: k.label, value: k.value, unit: units[i] || '' }); }).join('') +
+      '</div></div>';
+  }
+
+  function healthPanel(){
+    return '<div class="card"><div class="card-head"><h3><span class="ico">' + A.icon('heart', 13) + '</span>管网健康四色分布</h3></div>' +
+      A.hbars({ data: GAS.demo.oneMap.health.map(function(x){ return { k: x.level, v: x.pct, color: x.color }; }), unit: '%' }) +
+      '<p class="tiny muted">按管段健康等级四色上图，抢修频次高的区段相应上调风险等级。</p></div>';
+  }
+
+  function alertPanel(){
+    return '<div class="card"><div class="card-head"><h3><span class="ico">' + A.icon('bell', 13) + '</span>近两小时异常事件</h3><span class="chip o">' + D.alerts.length + ' 条</span></div>' +
+      D.alerts.map(function(a){
+        return '<div class="alert ' + a.lv + '" style="margin-bottom:8px">' + A.icon(a.lv === 'r' ? 'alert' : 'info', 15) +
+          '<div><b>' + a.t + '</b>　' + esc(a.s) + '<div class="tiny" style="opacity:.85;margin-top:2px">' + esc(a.d) + '</div></div></div>';
+      }).join('') + '</div>';
+  }
+
+  function companyCockpit(){
+    return '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('map', 13) + '</span>公司级指挥驾驶舱 · 管网生命线一张图</h3><span class="chip p">五类数据图层全开</span></div>' +
+      '<div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-start">' +
+      '<div style="width:236px;flex-shrink:0;display:flex;flex-direction:column;gap:12px">' + orgPanel() + layerPanel() + '</div>' +
+      '<div style="flex:1;min-width:380px">' + networkMap() + '</div>' +
+      '<div style="width:300px;flex-shrink:0;display:flex;flex-direction:column;gap:12px">' + kpiPanel() + healthPanel() + alertPanel() + '</div>' +
+      '</div></div>';
+  }
+
+  function deviceRows(d){
+    return [
+      ['设备基础信息', d.base],
+      ['安检保养信息', d.maint],
+      ['抢修维修历史', d.repair],
+      ['风险隐患信息', d.risk],
+      ['工地信息', d.site]
+    ];
+  }
+
+  function devPanelBody(d){
+    return '<div>' + deviceRows(d).map(function(r){
+      return '<div class="kv"><b>' + esc(r[0]) + '</b><span>' + esc(r[1]) + '</span></div>';
+    }).join('') +
+      '<div class="mt12"><button class="btn sm" onclick="openDeviceDetail(' + STATE.devSel + ')">' + A.icon('eye', 13) + ' 查看完整详情</button></div></div>';
+  }
+
+  function devDrawerBody(d){
+    var rows = deviceRows(d).map(function(r){ return '<div class="kv"><b>' + esc(r[0]) + '</b><span>' + esc(r[1]) + '</span></div>'; }).join('');
+    return '<div class="alert i mb16">' + A.icon('flow', 15) + '<div>以设备编号 <b>' + esc(d.id) + '</b> 与空间坐标为主键，五类业务数据同源融合、同屏展示。</div></div>' +
+      rows +
+      '<div class="divider"></div>' +
+      '<div class="tiny muted">数据来源：GIS 设备台账 / 安检保养系统 / 抢修系统 / 隐患系统 / 工地管理系统。</div>';
+  }
+
+  function fusionCard(){
+    var nodes = GAS.demo.oneMap.layers.map(function(l, i){
+      return (i ? '<span class="node-arrow">+</span>' : '') + '<div class="node">' + esc(l.name) + '</div>';
+    }).join('');
+    var tbl = '<div class="tbl-wrap mt16"><table class="tbl compact"><thead><tr><th>数据图层</th><th>数据来源</th><th>更新频率</th><th>在库数量</th></tr></thead><tbody>' +
+      GAS.demo.oneMap.layers.map(function(l){
+        return '<tr><td><b>' + esc(l.name) + '</b></td><td class="muted">' + esc(l.src) + '</td><td>' + esc(l.freq) + '</td><td>' + A.num(l.count) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    return '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('flow', 13) + '</span>五类业务数据融合展示</h3><span class="chip p">设备编号 × 空间坐标 为主键</span></div>' +
+      '<div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">' +
+      '<div style="flex:1;min-width:320px">' +
+      '<div class="node-row mb16"><div class="node on">' + A.icon('map', 13) + ' GIS 底图</div><span class="node-arrow">←</span>' + nodes + '</div>' +
+      '<p class="muted small">五类业务数据以设备编号与空间坐标为主键与 GIS 底图关联：管网设备基础信息、安检保养、抢修维修历史、风险隐患动态、工地信息。点击地图任一点位，右侧同屏给出该设备五类信息。</p>' +
+      tbl +
+      '</div>' +
+      '<div style="width:340px;flex-shrink:0"><div class="panel" style="padding:14px 16px;position:sticky;top:76px">' +
+      '<div class="panel-title" style="font-size:13.5px"><span class="pbar-l"></span>设备五类信息 · 同屏</div>' +
+      '<div class="panel-sub">点击地图任一点位，此处同屏给出该设备五类信息</div>' +
+      '<div id="devPanel">' + devPanelBody(DEVS[STATE.devSel]) + '</div></div></div>' +
+      '</div></div>';
+  }
+
+  /* ---------- 指标下钻 ---------- */
+  function drillCrumb(){
+    var parts = ['未闭环隐患'];
+    if(STATE.drill >= 1) parts.push('概览');
+    if(STATE.drill >= 2) parts.push(STATE.drillBr);
+    if(STATE.drill >= 3) parts.push(STATE.drillCat);
+    if(STATE.drill >= 4) parts.push('明细清单');
+    return '<div class="node-row">' + parts.map(function(p, i){
+      return (i ? '<span class="node-arrow">›</span>' : '') + '<div class="node ' + (i === parts.length - 1 ? 'on' : 'done') + '">' + esc(p) + '</div>';
+    }).join('') +
+      '<button class="btn sm" onclick="drillStep(0)">' + A.icon('refresh', 12) + ' 重置</button></div>';
+  }
+
+  function drillPanel(){
+    if(STATE.drill <= 0){
+      return '<div class="empty"><div class="ei">' + A.icon('search', 22) + '</div>点击上方「未闭环隐患」指标卡，按 概览 → 分公司分布 → 隐患类别 → 明细清单 逐级下钻</div>';
+    }
+    if(STATE.drill === 1){
+      return '<div class="grid g4 mb16" style="gap:10px">' +
+        '<div class="kpi"><div class="lb">本月新增</div><div class="vl">64<small>处</small></div><div class="dt">较上月 <b class="up">-6</b></div></div>' +
+        '<div class="kpi g"><div class="lb">本月销号</div><div class="vl">58<small>处</small></div><div class="dt">销号率 90.6%</div></div>' +
+        '<div class="kpi r"><div class="lb">超期未整改</div><div class="vl">34<small>处</small></div><div class="dt">持续压降</div></div>' +
+        '<div class="kpi o"><div class="lb">平均闭环时长</div><div class="vl">6.2<small>天</small></div><div class="dt">较上月 <b class="down">+0.4 天</b></div></div>' +
+        '</div>' +
+        '<div class="alert i mb16">' + A.icon('info', 15) + '<div><b>指标口径（HZ-YH-2024-03）</b>：未闭环隐患 = 已登记且尚未销号状态的隐患单数，含入户与户外两类来源；一次登记、跨层级不重算，满足考核响应 ≤3s。</div></div>' +
+        '<button class="btn sm" onclick="drillStep(2)">按分公司分布继续下钻 ' + A.icon('arrow', 13) + '</button>';
+    }
+    if(STATE.drill === 2){
+      return '<div class="tiny muted mb12">按分公司分布（未闭环隐患合计 187 处）</div>' +
+        D.branchHazard.map(function(b){
+          return '<div class="list-item" onclick="drillStep(3,\'' + b.k + '\')">' +
+            '<div class="li-ico">' + A.icon('users', 14) + '</div>' +
+            '<div class="li-main"><b>' + esc(b.k) + '</b><span>未闭环 ' + b.v + ' 处</span></div>' +
+            '<span class="chip">' + b.v + '</span>' + A.icon('arrow', 12) + '</div>';
+        }).join('');
+    }
+    if(STATE.drill === 3){
+      return '<div class="tiny muted mb12">' + esc(STATE.drillBr) + ' · 按隐患类别分布</div>' +
+        D.catHazard.map(function(c){
+          return '<div class="list-item" onclick="drillStep(4,\'' + c.k + '\')">' +
+            '<div class="li-ico">' + A.icon('chart', 14) + '</div>' +
+            '<div class="li-main"><b>' + esc(c.k) + '</b><span>未闭环 ' + c.v + ' 处</span></div>' +
+            '<span class="chip">' + c.v + '</span>' + A.icon('arrow', 12) + '</div>';
+        }).join('');
+    }
+    /* drill === 4 明细清单 */
+    var rows = D.hazardDetail.filter(function(r){
+      return (!STATE.drillBr || r.branch === STATE.drillBr) && (!STATE.drillCat || r.cat === STATE.drillCat);
+    });
+    if(!rows.length) rows = D.hazardDetail;
+    return '<div class="tiny muted mb12">明细清单 · ' + esc(STATE.drillBr || '全部') + ' / ' + esc(STATE.drillCat || '全部') + '（示例）</div>' +
+      '<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>隐患单号</th><th>分公司</th><th>隐患类别</th><th>位置</th><th>等级</th><th>停留时长</th></tr></thead><tbody>' +
+      rows.map(function(r){
+        return '<tr><td class="mono">' + esc(r.code) + '</td><td>' + esc(r.branch) + '</td><td class="muted">' + esc(r.cat) + '</td><td>' + esc(r.pos) + '</td>' +
+          '<td>' + A.statusChip(r.level) + '</td><td>' + r.days + ' 天</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<div class="alert i mt12">' + A.icon('lock', 14) + '<div>明细级下钻仅在授权范围内展示；导出行为留痕审计。</div></div>';
+  }
+
+  function drillCard(){
+    return '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('search', 13) + '</span>指标下钻溯源 · 未闭环隐患</h3><span class="chip g">一次登记 · 跨层级不重算 · ≤3s</span></div>' +
+      '<div class="grid g5 mb16" style="gap:10px">' +
+      '<div class="kpi o hoverable" onclick="drillStep(1)"><div class="lb">未闭环隐患</div><div class="vl">187<small>处</small></div><div class="dt">点击下钻</div></div>' +
+      '<div class="kpi"><div class="lb">本月新增</div><div class="vl">64<small>处</small></div><div class="dt">较上月 -6</div></div>' +
+      '<div class="kpi g"><div class="lb">本月销号</div><div class="vl">58<small>处</small></div><div class="dt">销号率 90.6%</div></div>' +
+      '<div class="kpi r"><div class="lb">超期未整改</div><div class="vl">34<small>处</small></div><div class="dt">持续压降</div></div>' +
+      '<div class="kpi"><div class="lb">平均闭环时长</div><div class="vl">6.2<small>天</small></div><div class="dt">较上月 +0.4 天</div></div>' +
+      '</div>' +
+      '<div class="mb16" id="drillCrumb">' + drillCrumb() + '</div>' +
+      '<div id="drillPanel">' + drillPanel() + '</div></div>';
+  }
+
+  /* ---------- 运行站级：管理差值 ---------- */
+  function diffCard(){
+    var rows = GAS.demo.oneMap.diff;
+    var over = rows.filter(function(r){ return r.actual < r.plan; });
+    var tbl = '<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>管理项目</th><th>计划值</th><th>实际值</th><th>差值</th><th>达成率</th><th>状态</th></tr></thead><tbody>' +
+      rows.map(function(r){
+        var d = r.actual - r.plan, rate = Math.round(r.actual / r.plan * 1000) / 10;
+        var st = r.actual >= r.plan ? '达标' : (rate >= 95 ? '关注' : '异常');
+        return '<tr class="' + (r.actual < r.plan ? 'row-hot' : '') + '"><td><b>' + esc(r.item) + '</b></td><td>' + r.plan + '</td><td>' + r.actual + '</td>' +
+          '<td class="' + (d < 0 ? 'down' : 'up') + '">' + (d > 0 ? '+' : '') + d + '</td><td>' + rate + '%</td><td>' + A.statusChip(st) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    var bc = A.barChart({ data: rows.map(function(r){ return { k: r.item, v: r.actual, color: (r.actual >= r.plan ? '#12b76a' : '#f79009') }; }), height: 210 });
+    var yoy = '<div class="tbl-wrap mt16"><table class="tbl compact"><thead><tr><th>本站关键指标</th><th>当期</th><th>同比</th><th>环比</th></tr></thead><tbody>' +
+      D.stationYoY.map(function(r){
+        var yc = r.yoy.indexOf('-') === 0 ? 'down' : 'up';
+        return '<tr><td><b>' + esc(r.k) + '</b></td><td>' + esc(r.v) + '</td><td class="' + yc + '">' + esc(r.yoy) + '</td><td>' + esc(r.qoq) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+    var warn = over.length ? '<div class="alert o mt16">' + A.icon('alert', 15) + '<div><b>超出阈值项目：</b>' +
+      over.map(function(r){ return r.item + '（实际 ' + r.actual + ' / 计划 ' + r.plan + '）'; }).join('、') + '，建议核查执行进度与资源配给。</div></div>' : '';
+    return '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('chart', 13) + '</span>运行站级指挥驾驶舱 · 管理差值分析</h3><span class="chip n">' + esc(STATE.org) + '级</span></div>' +
+      '<div class="grid g2" style="gap:14px">' + tbl + '<div>' + bc + '</div></div>' + yoy + warn + '</div>';
+  }
+
+  /* ---------- 运行站级：效能诊断 ---------- */
+  function diagnosisCard(){
+    var rules = D.rules.map(function(r, i){
+      return '<div class="stack-item mb12"><div class="si-bar" style="background:' + (r.hit ? '#f04438' : '#12b76a') + '"></div><div class="si-main">' +
+        '<b>' + esc(r.name) + ' ' + A.statusChip(r.hit ? '已触发' : '未触发') + '</b>' +
+        '<p>触发条件：' + esc(r.cond) + ' · 当前阈值 ' + esc(r.thr) + '</p>' +
+        '<p style="color:var(--ink-2)">诊断结论：' + esc(r.concl) + '</p></div></div>';
+    }).join('');
+    var cfg = '<div class="panel" style="padding:14px 16px">' +
+      '<div class="panel-title" style="font-size:13.5px"><span class="pbar-l"></span>诊断规则与可配置阈值</div>' +
+      '<div class="panel-sub">按诊断规则库自动触发结论，经大模型组织表述并留痕。</div>' +
+      weightRow('漏检次数阈值', 3) + weightRow('闭环率下降阈值（pp×10）', 5) + weightRow('到场超时占比阈值 %', 5) +
+      '</div>';
+    return '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('brain', 13) + '</span>效能诊断 · 诊断规则库自动触发</h3><span class="chip p">2 条已触发</span></div>' +
+      '<div class="grid g2" style="gap:16px;align-items:start"><div>' + rules + '</div><div>' + cfg + '</div></div>' +
+      '<div class="alert o mt8">' + A.icon('info', 15) + '<div>诊断结论仅作管理参考，须经运行站长确认后方可转为改进任务。</div></div></div>';
+  }
+
+  function weightRow(name, val){
+    return '<div class="mb12"><div class="flex between center" style="font-size:12px;margin-bottom:6px"><span>' + esc(name) + '</span><b>' + val + '</b></div>' +
+      '<input type="range" class="range" min="1" max="10" value="' + val + '" onchange="App.toast(\'阈值已更新（演示）\',\'o\')"></div>';
+  }
+
+  /* ---------- 运行站级：改进建议与任务下发 ---------- */
+  function tasksCard(){
+    var list = D.tasks.map(function(t, i){
+      return '<div class="stack-item mb12"><div class="si-bar" style="background:var(--grad)"></div><div class="si-main">' +
+        '<b>' + esc(t.title) + ' <span class="chip n">' + esc(t.id) + '</span></b>' +
+        '<p>诊断依据：' + esc(t.basis) + '</p>' +
+        '<p>执行动作：' + esc(t.act) + ' · ' + esc(t.when) + '</p>' +
+        '<div class="flex between center mt8"><span class="tiny muted">任务去向：' + esc(t.to) + '</span>' +
+        '<button class="btn sm primary" onclick="downloadTask(' + i + ')">' + A.icon('send', 12) + ' 下发</button></div>' +
+        '</div></div>';
+    }).join('');
+    var track = '<div class="panel" style="padding:14px 16px"><div class="panel-title" style="font-size:13.5px"><span class="pbar-l"></span>闭环跟踪计划</div>' +
+      '<div class="tline">' +
+      '<div class="tl-item done"><b>诊断触发</b><span>规则库命中并生成结论（已完成）</span></div>' +
+      '<div class="tl-item done"><b>站长确认</b><span>转改进任务（已确认）</span></div>' +
+      '<div class="tl-item"><b>任务下发</b><span>流向巡检智能排班助手 / 站长待办</span></div>' +
+      '<div class="tl-item wait"><b>执行与回执</b><span>现场执行、回写结果</span></div>' +
+      '<div class="tl-item wait"><b>效果评估</b><span>复查指标并归档</span></div>' +
+      '</div></div>';
+    return '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('plan', 13) + '</span>改进建议与任务下发</h3><span class="chip g">3 条建议</span></div>' +
+      '<div class="grid g2" style="gap:16px;align-items:start"><div>' + list + '</div><div>' + track + '</div></div></div>';
+  }
+
+  /* ---------- 指挥调度延伸：爆管关阀 / 停气影响 / 抢修调度 ---------- */
+  function burstCards(){
+    var b = GAS.demo.oneMap.burst;
+
+    /* 关阀策略生成 */
+    var valveCard = '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('shield', 13) + '</span>指挥调度 · 关阀策略生成</h3><span class="chip r">' + esc(b.event) + ' · ' + esc(b.level) + '</span></div>' +
+      '<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>方案</th><th>关阀数</th><th>停气用户</th><th>执行耗时</th><th>评分</th><th>推荐</th><th>说明</th></tr></thead><tbody>' +
+      b.plans.map(function(p, i){
+        return '<tr class="' + (p.pick ? 'row-hot' : '') + '" style="cursor:pointer" onclick="planDetail(' + i + ')"><td><b>' + esc(p.id) + '</b></td><td>' + p.valves + ' 个</td>' +
+          '<td>' + A.num(p.users) + ' 户</td><td>' + p.mins + ' 分钟</td><td>' + p.score + '</td>' +
+          '<td>' + (p.pick ? '<span class="chip g">推荐</span>' : '—') + '</td><td class="muted">' + esc(p.reason) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<div class="grid g2 mt16" style="gap:16px">' +
+      '<div><div class="panel-title" style="font-size:13px"><span class="pbar-l"></span>推荐方案理由</div>' +
+      b.plans.filter(function(p){ return p.pick; }).map(function(p){
+        return '<div class="alert g mb12">' + A.icon('check', 15) + '<div><b>' + esc(p.id) + '</b>：' + esc(p.reason) + '</div></div>';
+      }).join('') +
+      '<div class="tiny muted">评分模型按「停气用户数、执行耗时、阀门可靠性」多目标加权，权重可配置。</div></div>' +
+      '<div><div class="panel-title" style="font-size:13px"><span class="pbar-l"></span>关阀清单与远程操作</div>' +
+      '<div class="flex wrap gap6 mb12">' + b.valves.map(function(v){ return '<span class="chip">' + esc(v) + '</span>'; }).join('') + '</div>' +
+      '<div class="alert i mb16">' + A.icon('device', 15) + '<div>' + b.valves.length + ' 个阀门均已接入远程控制，具备远程关断能力，现场仅需确认到位。</div></div>' +
+      weightRow('停气用户数权重', 5) + weightRow('执行耗时权重', 3) + weightRow('阀门可靠性权重', 2) + '</div>' +
+      '</div></div>';
+
+    /* 停气影响评估 */
+    var impactCard = '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('users', 13) + '</span>停气影响评估</h3><span class="chip p">拓扑连通性反查</span></div>' +
+      '<div class="grid g4 mb16" style="gap:10px">' +
+      A.kpiCard({ label: '受影响居民用户', value: A.num(b.affected.resident), unit: '户' }) +
+      A.kpiCard({ label: '受影响非居用户', value: A.num(b.affected.nonResident), unit: '户' }, 'o') +
+      A.kpiCard({ label: '重点非居用户', value: String(b.affected.key.length), unit: '户' }, 'r') +
+      A.kpiCard({ label: '告知渠道', value: String(b.channels.length), unit: '条' }, 'g') +
+      '</div>' +
+      '<div class="grid g2" style="gap:16px;align-items:start">' +
+      '<div><div class="panel-title" style="font-size:13px"><span class="pbar-l"></span>重点非居用户</div>' +
+      '<div class="flex wrap gap6 mb12">' + b.affected.key.map(function(k){ return '<span class="chip o">' + esc(k) + '</span>'; }).join('') + '</div>' +
+      '<div class="alert i">' + A.icon('flow', 15) + '<div>受影响清单按管网拓扑连通性反查（沿关阀边界逐管段追溯下游用户），而非圆形缓冲区估算，覆盖更精确。</div></div></div>' +
+      '<div><div class="panel-title" style="font-size:13px"><span class="pbar-l"></span>告知渠道送达</div>' +
+      '<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>渠道</th><th>送达情况</th></tr></thead><tbody>' +
+      b.channels.map(function(c){ return '<tr><td><b>' + esc(c.name) + '</b></td><td>' + A.statusChip('已推送') + ' ' + esc(c.sent) + '</td></tr>'; }).join('') +
+      '</tbody></table></div></div></div></div>';
+
+    /* 抢修资源就近调度 */
+    var crews = b.crews.slice().sort(function(x, y){ return parseInt(x.arrive, 10) - parseInt(y.arrive, 10); });
+    var crewCard = '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('truck', 13) + '</span>抢修资源就近调度</h3><span class="chip g">按路网到达时间排序</span></div>' +
+      '<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>班组</th><th>路网到达</th><th>直线距离</th><th>匹配说明</th><th>指令</th></tr></thead><tbody>' +
+      crews.map(function(c){
+        return '<tr class="' + (c.pick ? 'row-hot' : '') + '"><td><b>' + esc(c.name) + '</b></td><td>' + esc(c.arrive) + '</td><td>' + esc(c.dist) + '</td>' +
+          '<td class="muted">' + esc(c.match) + '</td><td>' + (c.pick ? '<span class="chip g">已指派</span>' : '<span class="chip n">待命</span>') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<div class="alert i mt16">' + A.icon('route', 15) + '<div>按路网到达时间而非直线距离就近匹配：如「抢修三班」直线 2.1km 更近，但绕行更慢，路网到达 16 分钟，故不选。</div></div>' +
+      '<div class="grid g2 mt16" style="gap:16px">' +
+      '<div><div class="panel-title" style="font-size:13px"><span class="pbar-l"></span>指令通道</div>' +
+      ['外勤应用推送', '短信通知', '接单确认'].map(function(x, i){
+        return '<div class="tline"><div class="tl-item' + (i === 0 ? ' done' : '') + '"><b>' + esc(x) + '</b><span>' + (i === 2 ? '班组接单后印证回执' : '已送达') + '</span></div></div>';
+      }).join('') + '</div>' +
+      '<div><div class="panel-title" style="font-size:13px"><span class="pbar-l"></span>回执</div>' +
+      '<div class="alert g">' + A.icon('check', 15) + '<div>抢修一班已接单，预计 11 分钟到达现场；应急车-02 已出动（9 分钟）。</div></div></div>' +
+      '</div></div>';
+
+    return valveCard + impactCard + crewCard;
+  }
+
+  function pipeScene(){
+    return orgBar() +
+      companyCockpit() +
+      fusionCard() +
+      drillCard() +
+      diffCard() +
+      diagnosisCard() +
+      tasksCard() +
+      burstCards();
+  }
+
+  /* ======================================================================
+     情景三：气源组织驾驶舱
+     ====================================================================== */
+  function decisionCard(){
+    var sc = GAS.sceneById('gas');
+    var trend = A.lineChart({
+      labels: D.decTrend.labels,
+      series: [{ name: '购气量（万方/月）', color: '#1877ff', data: D.decTrend.buy }],
+      dots: true, height: 220
+    });
+    return '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('screen', 13) + '</span>领导决策视图</h3><span class="chip">供应保障 · 成本 · 预测精度 · 气质达标</span></div>' +
+      '<div class="grid g3" style="gap:10px">' +
+      A.kpiCard({ label: '供应保障（本月购气量）', value: sc.kpis[0].value, unit: sc.kpis[0].unit, trend: sc.kpis[0].trend, dir: 'up' }) +
+      A.kpiCard({ label: '供销差率（成本）', value: sc.kpis[1].value, unit: sc.kpis[1].unit, target: sc.kpis[1].target }, 'g') +
+      A.kpiCard({ label: '气质达标率', value: sc.kpis[2].value, unit: sc.kpis[2].unit, target: sc.kpis[2].target }) +
+      '</div>' +
+      '<div class="mt16">' + trend + '</div>' +
+      '<p class="tiny muted mt8">近 6 个月购气量走势随气温与需求上行；决策指标用于采购与调度资源配置。</p></div>';
+  }
+
+  function dispatchCard(){
+    var bl = D.balance;
+    var balancePanel = '<div class="panel" style="padding:14px 16px"><div class="panel-title" style="font-size:13.5px"><span class="pbar-l"></span>供需平衡测算</div>' +
+      '<div class="kv"><b>需求预测</b><span>' + esc(bl.need) + '</span></div>' +
+      '<div class="kv"><b>合同气量</b><span>' + esc(bl.contract) + '</span></div>' +
+      '<div class="kv"><b>缺口</b><span class="down">' + esc(bl.gap) + '</span></div>' +
+      '<div class="kv"><b>补充</b><span>' + esc(bl.lng) + '</span></div>' +
+      '<div class="alert g mt12">' + A.icon('check', 14) + '<div>' + esc(bl.verdict) + '</div></div></div>';
+
+    var lngPct = Math.round(4860 / 6000 * 100);
+    var lngPanel = '<div class="panel" style="padding:14px 16px;display:flex;flex-direction:column;align-items:center;justify-content:center">' +
+      '<div class="panel-title" style="font-size:13.5px;align-self:flex-start"><span class="pbar-l"></span>LNG 储量监控</div>' +
+      A.ring({ pct: 4860 / 6000, text: lngPct + '%', sub: 'LNG 4,860 吨', size: 130, color: '#7b61ff' }) +
+      '<div class="tiny muted mt8">目标 ≥ 3,000 吨 · 当前处于安全区间</div></div>';
+
+    var w = GAS.demo.quality.warn, wi = w.items[0];
+    var warnPanel = '<div class="panel" style="padding:14px 16px"><div class="panel-title" style="font-size:13.5px"><span class="pbar-l"></span>气质预警</div>' +
+      '<div class="grid g2" style="gap:8px 14px">' +
+      '<div class="kv"><b>今日预警</b><span>' + w.today + ' 条</span></div>' +
+      '<div class="kv"><b>本月预警</b><span>' + w.month + ' 条</span></div>' +
+      '<div class="kv"><b>闭环率</b><span>' + esc(w.closeRate) + '</span></div>' +
+      '<div class="kv"><b>平均处置</b><span>' + esc(w.avgTime) + '</span></div>' +
+      '</div>' +
+      '<div class="alert o mt12">' + A.icon('alert', 15) + '<div><b>' + esc(wi.id) + ' · ' + esc(wi.level) + '</b>　' + esc(wi.station) + ' · ' + esc(wi.type) +
+      '<div class="tiny" style="opacity:.85;margin-top:2px">' + esc(wi.param) + '</div></div></div></div>';
+
+    return '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('sync', 13) + '</span>调度运营视图</h3><span class="chip p">购 — 储 — 输 — 销</span></div>' +
+      '<div class="grid g3" style="gap:14px;align-items:stretch">' + balancePanel + lngPanel + warnPanel + '</div></div>';
+  }
+
+  function traceCard(){
+    var nodes = ['驾驶舱（决策）', '主题看板（部门）', '明细数据（站 / 班组）', '原始数据（采集 / 台账）'];
+    return '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('flow', 13) + '</span>指标下钻溯源</h3><span class="chip g">口径一次登记 · 跨层级不重算 · ≤3s</span></div>' +
+      '<div class="node-row">' + nodes.map(function(n, i){
+        return (i ? '<span class="node-arrow">→</span>' : '') +
+          '<div class="node ' + (i === 0 ? 'on' : i === nodes.length - 1 ? 'done' : '') + '" style="cursor:pointer" onclick="App.toast(\'下钻至：' + n + '（演示）\')">' + esc(n) + '</div>';
+      }).join('') + '</div>' +
+      '<div class="grid g2 mt16" style="gap:14px">' +
+      '<div class="stack-item"><div class="si-bar" style="background:#1877ff"></div><div class="si-main"><b>下钻规则</b><p>指标口径一次登记，各层级按同一口径取数；上级只读、不在展示层重算；单次下钻响应 ≤3s。</p></div></div>' +
+      '<div class="stack-item"><div class="si-bar" style="background:#f04438"></div><div class="si-main"><b>' + A.icon('lock', 12) + ' 高敏感数据管控</b><p>气源价格、采购合同、偏差成本仅授权角色可见；非授权角色隐藏字段并留痕审计。</p></div></div>' +
+      '</div></div>';
+  }
+
+  function forecastCard(){
+    var m = GAS.demo.forecast.month;
+    var trend = A.lineChart({
+      labels: D.mapeTrend.labels,
+      series: [{ name: '月预测误差率 MAPE（%）', color: '#7b61ff', data: D.mapeTrend.mape }],
+      refs: [{ value: 3.0, label: '目标 ≤3%', color: '#f04438' }],
+      dots: true, height: 210
+    });
+    return '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('chart', 13) + '</span>预测精度看板</h3><span class="chip g">10 家单位 ' + esc(m.unitsOK) + ' 达标</span></div>' +
+      '<div class="grid g4" style="gap:10px">' +
+      A.kpiCard({ label: '月预测误差率 MAPE', value: m.mape, unit: '', target: '≤3%' }, 'g') +
+      A.kpiCard({ label: '平均绝对误差 MAE', value: m.mae, unit: '' }) +
+      A.kpiCard({ label: '本月调整次数', value: m.adjust, unit: '次' }) +
+      A.kpiCard({ label: '精度提升', value: m.improve, unit: '', trend: m.mapeBefore + ' → ' + m.mapeAfter, dir: 'up' }) +
+      '</div>' +
+      '<div class="mt16">' + trend + '</div>' +
+      '<p class="tiny muted mt8">经 26 次人工复核调整后，MAPE 由 3.0% 降至 2.6%，10 家单位 9 家达标。</p></div>';
+  }
+
+  function diffRateCard(){
+    var ms = GAS.demo.metering.summary;
+    return '<div class="card mt16"><div class="card-head"><h3><span class="ico">' + A.icon('gauge', 13) + '</span>供销差分析</h3><span class="chip g">' + esc(ms.diffRate) + ' ≤ ' + esc(ms.target) + '</span></div>' +
+      '<div class="grid g4" style="gap:10px">' +
+      A.kpiCard({ label: '供气量', value: A.num(ms.buy), unit: '万方' }) +
+      A.kpiCard({ label: '售气量', value: A.num(ms.sell), unit: '万方' }) +
+      A.kpiCard({ label: '供销差', value: A.num(ms.diff), unit: '万方' }, 'o') +
+      A.kpiCard({ label: '供销差率', value: ms.diffRate, unit: '%', target: ms.target }, 'g') +
+      '</div>' +
+      '<div class="mt16">' + A.hbars({ data: GAS.demo.metering.cause.map(function(c){ return { k: c.k, v: c.v }; }), unit: '%' }) + '</div>' +
+      '<p class="tiny muted mt8">按成因拆解供销差：计量误差、管网输差、自用气、温压折算、疑似泄漏 / 盗气。</p></div>';
+  }
+
+  function gasScene(){
+    var kpiBar = '<div class="cockpit-kpis mt16">' + GAS.sceneById('gas').kpis.map(function(k){
+      return A.kpiCard(k, k.label === '供销差率' ? 'g' : '');
+    }).join('') + '</div>';
+    return orgBar() + kpiBar + decisionCard() + dispatchCard() + traceCard() + forecastCard() + diffRateCard();
+  }
+
+  /* ======================================================================
+     渲染与交互
+     ====================================================================== */
+  function sceneBody(){
+    if(STATE.scene === 'user') return userScene();
+    if(STATE.scene === 'pipe') return pipeScene();
+    return gasScene();
+  }
+
+  function render(){
+    main.innerHTML = pageHead() + heroBlock() + switchBlock() + sceneBody();
+  }
+
+  /* ---------- 全局交互 ---------- */
+  window.switchScene = function(id){
+    if(!GAS.sceneById(id)) return;
+    STATE.scene = id;
+    STATE.closeSrc = '全部';
+    STATE.hzSel = -1;
+    STATE.drill = 0; STATE.drillBr = null; STATE.drillCat = null;
+    STATE.devSel = 0;
+    try { history.replaceState(null, '', 'cockpit.html?scene=' + id + '&org=' + encodeURIComponent(STATE.org)); } catch(e){}
+    render();
+    A.toast('已切换至「' + GAS.sceneById(id).short + '」驾驶舱');
+  };
+
+  window.setOrg = function(name){
+    STATE.org = name;
+    render();
+    A.toast('组织层级已切换至「' + name + '」级口径');
+  };
+
+  window.cycleScene = function(){
+    var ids = GAS.scenes.map(function(x){ return x.id; });
+    var i = ids.indexOf(STATE.scene);
+    window.switchScene(ids[(i + 1) % ids.length]);
+  };
+
+  window.setCloseSrc = function(x){
+    STATE.closeSrc = x;
+    render();
+    A.toast('已按来源筛选：' + x);
+  };
+
+  window.toggleLayer = function(el, i){
+    el.classList.toggle('on');
+    var on = el.classList.contains('on');
+    A.toast((on ? '已开启图层：' : '已关闭图层：') + GAS.demo.oneMap.layers[i].name, on ? 'g' : 'o');
+  };
+
+  window.pickHazard = function(i){
+    STATE.hzSel = i;
+    var h = GAS.demo.hazards[i];
+    A.qsa('.map-pt[data-hz]').forEach(function(el){
+      var on = (+el.getAttribute('data-hz')) === i;
+      el.style.width = on ? '16px' : '';
+      el.style.height = on ? '16px' : '';
+      el.style.zIndex = on ? 6 : '';
+      if(!el.classList.contains('hot')) el.style.boxShadow = on ? '0 0 0 6px rgba(24,119,255,.22),0 2px 6px rgba(16,38,74,.3)' : '';
+    });
+    A.qsa('#hzList .hz-i').forEach(function(el){
+      var on = (+el.getAttribute('data-hz')) === i;
+      el.style.background = on ? 'var(--brand-soft)' : '';
+      el.style.borderColor = on ? '#bfd5ff' : '';
+    });
+    A.toast('已定位隐患：' + h.name + '（' + h.scope + ' · 导则 ' + h.code + '）', 'o');
+  };
+
+  window.pickDevice = function(i){
+    STATE.devSel = i;
+    var d = DEVS[i];
+    var panel = document.getElementById('devPanel');
+    if(panel) panel.innerHTML = devPanelBody(d);
+    A.qsa('.map-pt[data-dev]').forEach(function(el){
+      var on = (+el.getAttribute('data-dev')) === i;
+      el.style.zIndex = on ? 6 : '';
+      if(!el.classList.contains('hot')) el.style.boxShadow = on ? '0 0 0 6px rgba(24,119,255,.22),0 2px 6px rgba(16,38,74,.3)' : '';
+    });
+    A.toast('已定位设备 ' + d.id + '（' + d.name + '），五类信息同屏展示', 'g');
+  };
+
+  window.openDeviceDetail = function(i){
+    var d = DEVS[i];
+    A.openDrawer('设备五类信息融合 · ' + esc(d.id) + '　' + esc(d.name), devDrawerBody(d),
+      '<button class="btn" onclick="App.closeAll()">关闭</button>' +
+      '<button class="btn primary" onclick="App.closeAll();App.toast(\'已推送至外勤 APP（演示）\',\'g\')">' + A.icon('send', 13) + '推送外勤</button>');
+  };
+
+  window.drillStep = function(n, key){
+    if(n <= 0){ STATE.drill = 0; STATE.drillBr = null; STATE.drillCat = null; }
+    else {
+      STATE.drill = n;
+      if(n >= 2 && key) STATE.drillBr = key;
+      if(n >= 3 && key) STATE.drillCat = key;
+    }
+    var panel = document.getElementById('drillPanel'); if(panel) panel.innerHTML = drillPanel();
+    var crumb = document.getElementById('drillCrumb'); if(crumb) crumb.innerHTML = drillCrumb();
+    if(n >= 1) A.toast('下钻层级：' + (n === 1 ? '概览' : n === 2 ? STATE.drillBr : n === 3 ? STATE.drillCat : '明细清单'));
+  };
+
+  window.planDetail = function(i){
+    var b = GAS.demo.oneMap.burst, p = b.plans[i];
+    var body = '<div class="grid g4 mb16" style="gap:10px">' +
+      A.kpiCard({ label: '关阀数', value: String(p.valves), unit: '个' }) +
+      A.kpiCard({ label: '停气用户', value: A.num(p.users), unit: '户' }, 'o') +
+      A.kpiCard({ label: '执行耗时', value: String(p.mins), unit: '分钟' }) +
+      A.kpiCard({ label: '方案评分', value: String(p.score), unit: '' }, p.pick ? 'g' : '') +
+      '</div>' +
+      '<div class="alert ' + (p.pick ? 'g' : 'i') + ' mb16">' + A.icon(p.pick ? 'check' : 'info', 15) + '<div>' + esc(p.reason) + '</div></div>' +
+      '<div class="panel-title" style="font-size:13px"><span class="pbar-l"></span>关阀清单</div>' +
+      '<div class="flex wrap gap6 mb16">' + b.valves.map(function(v){ return '<span class="chip">' + esc(v) + '</span>'; }).join('') + '</div>' +
+      '<div class="panel-title" style="font-size:13px"><span class="pbar-l"></span>停气影响</div>' +
+      '<div class="kv"><b>受影响居民</b><span>' + A.num(b.affected.resident) + ' 户</span></div>' +
+      '<div class="kv"><b>受影响非居</b><span>' + A.num(b.affected.nonResident) + ' 户</span></div>' +
+      '<div class="kv"><b>重点非居</b><span>' + b.affected.key.map(esc).join('、') + '</span></div>' +
+      '<div class="alert i mt12">' + A.icon('flow', 14) + '<div>按管网拓扑连通性反查受影响用户，非圆形缓冲区估算。</div></div>';
+    A.openModal('关阀方案详情 · ' + esc(p.id), body,
+      '<button class="btn" onclick="App.closeAll()">关闭</button>' +
+      (p.pick ? '<button class="btn primary" onclick="App.closeAll();App.toast(\'已下发执行指令（演示）\',\'g\')">' + A.icon('send', 13) + '下发执行</button>' : ''), true);
+  };
+
+  window.downloadTask = function(i){
+    var t = D.tasks[i];
+    var body = '<div class="kv"><b>诊断依据</b><span>' + esc(t.basis) + '</span></div>' +
+      '<div class="kv"><b>执行动作</b><span>' + esc(t.act) + '</span></div>' +
+      '<div class="kv"><b>生效时间</b><span>' + esc(t.when) + '</span></div>' +
+      '<div class="kv"><b>任务去向</b><span>' + esc(t.to) + '</span></div>' +
+      '<div class="alert i mt12">' + A.icon('info', 14) + '<div>仅作管理参考，须经站长确认后转为改进任务；下发结果留痕可追溯。</div></div>';
+    A.openModal('改进任务下发确认 · ' + esc(t.id), body,
+      '<button class="btn" onclick="App.closeAll()">取消</button>' +
+      '<button class="btn primary" onclick="confirmTask(' + i + ')">' + A.icon('check', 13) + '确认下发</button>', true);
+  };
+
+  window.confirmTask = function(i){
+    A.closeAll();
+    A.toast('改进任务「' + D.tasks[i].title + '」已下发至 ' + D.tasks[i].to, 'g');
+  };
+
+  render();
+})();
+</script>
+</body>
+</html>

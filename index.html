@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>登录 · 燃气智慧燃气监管平台</title>
+<link rel="stylesheet" href="assets/css/main.css">
+<link rel="stylesheet" href="assets/css/pages.css">
+</head>
+<body>
+<div class="login">
+  <div class="login-card">
+    <!-- 左侧品牌与概览 -->
+    <section class="login-hero">
+      <div class="brand">
+        <span class="brand-mark" style="width:42px;height:42px;font-size:18px">燃</span>
+        <span class="brand-txt"><b style="font-size:16px">燃气集团有限公司</b><span>GAS INTELLIGENT · AI PLATFORM</span></span>
+      </div>
+      <h1>智慧燃气监管平台<br><em>AI赋能产业升级</em></h1>
+      <p class="lead" id="lead"></p>
+      <div class="badge-row">
+        <span class="chip lg">一底座 · 一平台 · 三场景 · 一改造</span>
+        <span class="chip lg n">购 — 输 — 配 — 销 — 服</span>
+      </div>
+      <div class="hero-stats" id="heroStats"></div>
+      <div class="hero-fly" id="heroFly"></div>
+    </section>
+
+    <!-- 右侧分角色登录 -->
+    <section class="login-panel">
+      <h2>分角色登录 <span class="chip">四层用户</span></h2>
+      <p class="sub">按“决策管理层—业务操作层—技术支撑层—外部用户层”四层划分系统用户，按角色配置功能、权限与交互界面。</p>
+      <div class="role-tabs" id="roleTabs"></div>
+      <div class="persona-list" id="personaList"></div>
+      <div class="role-note" id="roleNote"></div>
+      <div class="login-foot">
+        <span id="footL">演示环境 · 数据均为演示样本</span>
+        <span>© 2026 燃气</span>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script src="assets/js/data.js"></script>
+<script src="assets/js/app.js"></script>
+<script>
+(function(){
+  var GAS = window.GAS, A = window.App;
+  var activeRole = 'exec';
+
+  document.getElementById('lead').textContent = GAS.brand.desc;
+  document.getElementById('heroStats').innerHTML = [
+    { b:'196.4', s:'服务居民用户（万户）' },
+    { b:'1.86',  s:'在管管网里程（万公里）' },
+    { b:'24',    s:'三大场景智能体（个）' }
+  ].map(function(x){ return '<div class="hero-stat"><b>'+x.b+'</b><span>'+x.s+'</span></div>'; }).join('');
+
+  document.getElementById('heroFly').innerHTML =
+    '<span class="fn" style="background:var(--grad);color:#fff;border:none">数据接入</span>' +
+    GAS.aiPlatform.flywheel.slice(1).map(function(n){
+      return '<span class="fa">→</span><span class="fn">'+n+'</span>';
+    }).join('');
+
+  function renderTabs(){
+    document.getElementById('roleTabs').innerHTML = GAS.roles.map(function(r){
+      return '<div class="role-tab '+(r.id===activeRole?'on':'')+'" data-role="'+r.id+'">' +
+        '<div class="rt-ico">'+A.icon(r.icon,16)+'</div>' +
+        '<b>'+r.name+'</b><span>'+r.sub+'</span></div>';
+    }).join('');
+    A.qsa('.role-tab').forEach(function(el){
+      el.onclick = function(){ activeRole = el.dataset.role; renderTabs(); renderPersonas(); };
+    });
+  }
+
+  function renderPersonas(){
+    var r = GAS.roleById(activeRole);
+    document.getElementById('roleNote').innerHTML =
+      '<b>'+r.name+'（'+r.sub+'）</b> · 诉求「'+r.claim+'」<br>' + r.desc +
+      '<br><span style="opacity:.85">AI价值：'+r.ai+'　｜　主入口：'+r.entry+'</span>';
+
+    document.getElementById('personaList').innerHTML = r.personas.map(function(p){
+      return '<div class="persona" data-id="'+p.id+'">' +
+        '<div class="pa-av" style="background:'+r.grad+'">'+p.name.slice(0,1)+'</div>' +
+        '<div class="pa-main"><b>'+p.name+' <span class="chip n" style="font-weight:600">'+p.title+'</span></b>' +
+        '<span>'+p.dept+'　·　'+p.tag+'</span></div>' +
+        '<span class="pa-go">'+A.icon('arrow',16)+'</span></div>';
+    }).join('');
+
+    A.qsa('.persona').forEach(function(el){
+      el.onclick = function(){ doLogin(el.dataset.id); };
+    });
+  }
+
+  function doLogin(id){
+    var res = A.login(id);
+    if(!res){ A.toast('登录失败', 'r'); return; }
+    A.toast('欢迎，'+res.persona.name+' · 正在进入'+res.role.name,'g');
+    setTimeout(function(){ location.href = res.role.entry; }, 520);
+  }
+
+  /* 已登录则提示继续 */
+  var s = A.session();
+  if(s){
+    A.toast('检测到上次登录：'+s.persona.name+'，可直接进入', 'o');
+    activeRole = s.role.id;
+  }
+  renderTabs(); renderPersonas();
+
+  /* 键盘：回车以当前角色首位身份进入 */
+  document.addEventListener('keydown', function(e){
+    if(e.key==='Enter'){ var r=GAS.roleById(activeRole); doLogin(r.personas[0].id); }
+  });
+})();
+</script>
+</body>
+</html>
